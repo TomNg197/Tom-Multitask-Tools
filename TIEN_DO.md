@@ -103,3 +103,4 @@ Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index
 - Unit: git 24/24, update 64/64, projsync 7/7, browser 8/8 (`npm test`).
 - `METATOOLS_30_SELFTEST=<dir> METATOOLS_GMAIL_FEED=http://127.0.0.1:39178/feed/{gmail} METATOOLS_GMAIL_POLL_MS=3600000 elx.sh .` → kiểm khung mới + trình duyệt + tách cửa sổ, ảnh ghép bằng `/usr/bin/python3 test/compose30.py <dir> <đích>`.
 - Selftest cũ đã sửa theo giao diện mới (giữ ý kiểm): selftest, selftest-ui, selftest-27, selftest-28, selftest-ime, selftest-update, update.e2e.
+- Test giao diện: selftest-30 71/71 (01/12 21:30). Trên pod phải chạy Electron với --disable-dev-shm-usage (đã thêm vào elx.sh): /dev/shm chỉ 64 MB, thiếu cờ thì trang Slack/Teams thật báo ERR_INSUFFICIENT_RESOURCES và renderer UI sập.
