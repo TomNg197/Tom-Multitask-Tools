@@ -16,6 +16,18 @@
 
 **Teams (tuỳ chọn):** bật trong Cài đặt → Hồ sơ cho hồ sơ cần dùng Microsoft Teams.
 
+**Git một nút:**
+- **Một nick kéo chung** cho mọi hồ sơ (Cài đặt → Git), **mỗi hồ sơ một nick đẩy** (Sửa hồ sơ). Cặp nick cũ tự chuyển sang.
+- Mỗi dự án một thẻ: còn mấy commit chưa đẩy / đã khớp / đích mới hơn. Bấm **⇪ Đẩy** → ngăn bên phải hiện file thay đổi, ô gõ commit, kiểm dấu vết nguồn rồi đẩy. Lỗi báo bằng tiếng Việt dễ hiểu.
+- **Kéo** chỉ kiểm tra trạng thái, không ghi lên repo đích.
+
+**Dự án kéo-thả:** 4 cột Chưa làm / Đang làm / Chờ duyệt / Xong, quá hạn hiện đỏ. Bấm thẻ để xem checklist, ghi chú, mở nhanh Slack/Trello/Git.
+
+**Két sắt + khoá app (tuỳ chọn, bật ở Cài đặt → Két sắt):**
+- Mở app bằng mật khẩu chủ (Mac: Touch ID; Windows: "Ghi nhớ trên máy này"). Tự khoá khi không dùng, khoá tay Ctrl/Cmd+Shift+L.
+- Cookie mọi hồ sơ + cài đặt + nick Git được mã hoá (AES-256) và sao lưu lên repo Git riêng của bạn. Máy mới: "Khôi phục từ két sắt" là có lại hết hồ sơ.
+- Quên mật khẩu chủ thì không khôi phục được két sắt. Google/Microsoft có thể vẫn bắt đăng nhập lại ở máy mới.
+
 Dữ liệu cũ (hồ sơ, phiên đăng nhập, nick Git, dự án, cài đặt) giữ nguyên.
 
 ## Tom Multitask 2.8.0
