@@ -134,8 +134,8 @@ module.exports = async function selftest(ctx) {
     chk('token readable back', ctx.store.getToken(a2.id) === 'tok-company');
     const a3 = await call('git:saveAccount', { profileId: p2.id, label: 'SSH demo', host: 'github.com', user: 'demo', email: 'd@x.vn', auth: 'ssh' });
     chk('ssh key generated', a3.pub.startsWith('ssh-ed25519 '), a3.pub.slice(0, 40));
+    const gpr = await call('git:saveProfilePair', { profileId: p1.id, srcAcc: a1.id, dstAcc: a2.id });   // 3.0: nick trước, dự án sau
     const pr = await call('git:savePair', { profileId: p1.id, name: 'Game A → repo công ty', srcAcc: a1.id, srcUrl: path.join(D, 'src.git'), srcMode: 'newest', dstAcc: a2.id, dstUrl: path.join(D, 'tgt.git'), dstMode: 'prefix', dstBranch: 'sync/', message: 'Sync {branch} @ {sha}' });
-    const gpr = await call('git:saveProfilePair', { profileId: p1.id, srcAcc: a1.id, dstAcc: a2.id });
     chk('2.8 profile nick pair saved', gpr.gitPair.srcAcc === a1.id && gpr.gitPair.dstAcc === a2.id);
     const pr2 = await call('git:savePair', { profileId: p1.id, name: 'Dự án 2 (dùng cặp nick hồ sơ)', srcUrl: path.join(D, 'src.git'), dstUrl: path.join(D, 'tgt.git'), dstMode: 'fixed', dstBranch: 'proj2' });
     chk('2.8 project inherits the profile nick pair + clean default message', pr2.srcAcc === a1.id && pr2.dstAcc === a2.id && !/\{sha\}/.test(pr2.message), pr2.message);
@@ -144,7 +144,9 @@ module.exports = async function selftest(ctx) {
     await call('git:run', { pairId: pr.id, kind: 'prepare' });
     for (let i = 0; i < 60 && !(ctx.store && (await call('git:log', {})).done); i++) await wait(250);
     await wait(800);
-    chk('confirm modal shown', await ui("!document.getElementById('modal').classList.contains('hidden') && document.getElementById('modalBox').textContent.includes('Xác nhận')"));
+    await ui(`openPush(${JSON.stringify(pr.id)})`);   // 3.0: ngăn Đẩy bên phải (chuẩn bị lại trong ngăn)
+    for (let i = 0; i < 60 && !(await ui("!!document.getElementById('c_push') && !document.getElementById('c_push').disabled")); i++) await wait(250);
+    chk('push drawer shown', await ui("!document.getElementById('drawer').classList.contains('hidden') && !!document.getElementById('c_files')"));
     await shot('05_confirm_push');
     await ui("document.getElementById('c_push').click()");
     for (let i = 0; i < 60; i++) { await wait(250); const l = await call('git:log', {}); if (l.done && /Push/.test(l.lines[0] ? '' : '') === false) break; }

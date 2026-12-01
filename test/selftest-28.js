@@ -28,7 +28,7 @@ module.exports = async function selftest(ctx) {
     const a1 = await call('git:saveAccount', { profileId: p1.id, label: 'Github cá nhân', host: 'test.local', user: 'tomng', email: 'tom@personal.com', auth: 'pat', token: 'tok-p' });
     const a2 = await call('git:saveAccount', { profileId: p1.id, label: 'Gitlab công ty', host: 'test.local', user: 'cty', email: 'dev@metax.vn', auth: 'pat', token: 'tok-c' });
     let err = ''; try { await call('git:savePair', { profileId: p1.id, name: 'X', srcUrl: path.join(D, 'secret-game.git'), dstUrl: path.join(D, 'cty.git') }); } catch (e) { err = e.message; }
-    chk('project needs the profile nick pair first', /cặp nick/.test(err), err);
+    chk('project needs the nick accounts first (3.0: global pull + profile push)', /nick kéo chung|nick đẩy/.test(err), err);
     const gp = await call('git:saveProfilePair', { profileId: p1.id, srcAcc: a1.id, dstAcc: a2.id });
     chk('profile nick pair saved', gp.gitPair.srcAcc === a1.id && gp.gitPair.dstAcc === a2.id);
     const g1 = await call('git:savePair', { profileId: p1.id, name: 'Game', srcUrl: path.join(D, 'secret-game.git'), dstUrl: path.join(D, 'cty.git'), dstMode: 'fixed', dstBranch: 'game' });
@@ -36,14 +36,14 @@ module.exports = async function selftest(ctx) {
     chk('2 projects on 1 profile use the profile pair', [g1, g2].every((g) => g.srcAcc === a1.id && g.dstAcc === a2.id) && g1.message === 'Cập nhật {branch} {date}', g1.message);
     await ctx.ui(`selectProfile(${JSON.stringify(p1.id)})`); await ctx.ui("selectTab('git')"); await wait(800);
     console.log('RENDER', JSON.stringify(await ctx.ui("(async()=>{try{await renderGit();return 'ok '+document.getElementById('pGit').textContent.replace(/\\s+/g,' ').slice(0,300)}catch(e){return 'ERR '+e.stack}})()")));
-    chk('Git tab shows nick pair card + 2 projects', await ctx.ui("document.getElementById('pGit').textContent.includes('Cặp nick của hồ sơ') && document.getElementById('pGit').textContent.includes('Dự án (2)')"));
+    chk('Git tab shows nick strip + 2 projects (3.0)', await ctx.ui("!!document.getElementById('g_strip') && document.querySelectorAll('#pGit .gcard[data-pair]').length === 2"));
     await shot('01_git_tab');
     // project 1: default message
     await call('git:run', { pairId: g1.id, kind: 'prepare' }); await done();
     let st = await call('git:state'); const pr1 = st.prepared[g1.id];
     chk('prepare ok, default message has target branch + today, nothing from source', pr1 && /^Cập nhật game \d{4}-\d\d-\d\d$/.test(pr1.message) && !pr1.message.includes(pr1.sha.slice(0, 7)) && !/feature/.test(pr1.message), pr1 && pr1.message);
     console.log('CONF', JSON.stringify(await ctx.ui(`(async()=>{try{await renderGit();showConfirm(GS.prepared[${JSON.stringify(g1.id)}]);return 'ok'}catch(e){return 'ERR '+e.stack}})()`))); await wait(400); await shot('02_confirm');
-    await ctx.ui("closeModal()");
+    await ctx.ui("closeDrawer()");
     // trace guard: source nick / repo name / sha in the typed message are refused, nothing pushed
     for (const bad of ['merge from tomng', 'sync secret-game', 'from ' + pr1.sha.slice(0, 7)]) {
       await call('git:push', { pairId: g1.id, message: bad }); const l = await done();
@@ -67,15 +67,15 @@ module.exports = async function selftest(ctx) {
     chk('push history per project', h1.length === 1 && h1[0].branch === 'game' && /màn chơi/.test(h1[0].message) && h2.length === 1 && h2[0].branch === 'tool', JSON.stringify([h1, h2]));
     await ctx.ui('renderGit()'); await wait(500);
     await ctx.ui(`showHistory(GS.pairs.find((x) => x.id === ${JSON.stringify(g1.id)}))`); await wait(400);
-    chk('history modal lists the push', await ctx.ui("document.getElementById('modalBox').textContent.includes('Sửa softlock vòng rỗng')"));
-    await shot('03_history'); await ctx.ui('closeModal()');
+    chk('history drawer lists the push (3.0)', await ctx.ui("document.getElementById('db').textContent.includes('Sửa softlock vòng rỗng')"));
+    await shot('03_history'); await ctx.ui('closeDrawer()');
     // switching the profile pair re-points every project
     const a3 = await call('git:saveAccount', { profileId: p1.id, label: 'Gitlab khách', host: 'test.local', user: 'khach', email: 'k@kh.vn', auth: 'pat', token: 'tok-k' });
     const sw = await call('git:saveProfilePair', { profileId: p1.id, srcAcc: a1.id, dstAcc: a3.id });
     st = await call('git:state');
     chk('changing the nick pair applies to all projects', sw.moved === 2 && st.pairs.filter((x) => x.profileId === p1.id).every((x) => x.dstAcc === a3.id));
     let derr = ''; try { await call('git:deleteAccount', { id: a3.id }); } catch (e) { derr = e.message; }
-    chk('nick used by a profile pair cannot be deleted', /cặp/.test(derr), derr);
+    chk('nick used by a profile cannot be deleted', /nick đẩy/.test(derr), derr);
     chk('export carries no tokens', !JSON.stringify(ctx.store.exportData()).includes('tok-'));
   } catch (e) {
     chk('selftest crashed', false, e.stack || e.message);

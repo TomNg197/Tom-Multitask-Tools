@@ -16,7 +16,6 @@ let panel = 'web';       // inbox | web | git | projects | settings | empty
 let setTab = 'prof';     // mục Cài đặt
 let editId = null;       // Cài đặt › Hồ sơ: null = danh sách, 'new' = hồ sơ mới, id = đang sửa
 let inboxFilter = 'all';
-let lastPrepare = null;
 let logId = null;
 const VS = {};           // trạng thái trang theo 'pid|slot': { url, title, canBack, canFwd }
 
@@ -68,7 +67,7 @@ const SVG = {
   teams: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#5b5fc7"/><circle cx="17" cy="7.6" r="2.1" fill="#fff" opacity=".85"/><rect x="14.6" y="10.4" width="5" height="6.6" rx="2.2" fill="#fff" opacity=".85"/><rect x="4" y="6" width="11" height="12" rx="2" fill="#fff"/><path d="M6.8 9h5.4v1.6h-1.9V15H8.7v-4.4H6.8z" fill="#5b5fc7"/></svg>',
   git: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#F05133"/><path d="M18.6 11.4l-6-6a.9.9 0 0 0-1.2 0L10.2 6.6l1.6 1.6a1.1 1.1 0 0 1 1.4 1.4l1.5 1.5a1.1 1.1 0 1 1-.6.6l-1.4-1.4v3.7a1.1 1.1 0 1 1-.9 0V10.2a1.1 1.1 0 0 1-.6-1.4L9.6 7.2 5.4 11.4a.9.9 0 0 0 0 1.2l6 6a.9.9 0 0 0 1.2 0l6-6a.9.9 0 0 0 0-1.2z" fill="#fff"/></svg>',
 };
-const GI = { pop: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 5.5h-1a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>', plus: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', dock: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 5.5h13M8 8v4M6 10l2 2 2-2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>' };
+const GI = { clock: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>', branch: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="4.5" cy="12.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 5.1v5.8M11.5 6.6c0 3-7 2.2-7 4.3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>', pop: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 5.5h-1a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>', plus: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', dock: '<svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 5.5h13M8 8v4M6 10l2 2 2-2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>' };
 const SVC = {
   inbox: { n: 'Hộp thư', c: 'linear-gradient(135deg,#ffa36c,#ff4d7d)', t: '✦' },
   slack: { n: 'Slack', c: 'var(--slack)', svg: SVG.slack },
@@ -190,7 +189,7 @@ function go(svc, pid) {
 // ------------------------------------------------------------------ overlays (account popover, palette, modal, tab menu)
 // Trang web là view gốc nằm TRÊN giao diện HTML: khi có lớp đè lên, main chụp ảnh trang, gỡ view ra, giao diện hiện ảnh đó (2.7.0)
 let peekOn = false; let peekP = Promise.resolve();
-function overlayOpen() { return !$('modal').classList.contains('hidden') || !$('acctPop').classList.contains('hidden') || !$('palette').classList.contains('hidden') || !!document.querySelector('.tabMenu'); }
+function overlayOpen() { return !$('modal').classList.contains('hidden') || !$('drawer').classList.contains('hidden') || !$('acctPop').classList.contains('hidden') || !$('palette').classList.contains('hidden') || !!document.querySelector('.tabMenu'); }
 function syncPeek() {
   const want = overlayOpen() && panel === 'web';
   $('scrim').classList.toggle('hidden', $('acctPop').classList.contains('hidden') && $('palette').classList.contains('hidden') && !document.querySelector('.tabMenu'));
@@ -201,7 +200,7 @@ function syncPeek() {
 }
 function openModal(html) { closeAcct(); closePal(); $('modalBox').innerHTML = html; $('modal').classList.remove('hidden'); syncPeek(); }
 function closeModal() { $('modal').classList.add('hidden'); return syncPeek(); }
-function closeAll() { closeAcct(); closePal(); closeTabMenu(); }
+function closeAll() { closeAcct(); closePal(); closeTabMenu(); closeDrawer(); }
 
 function colorPicker(id, val) {
   return `<div class="colors" id="${id}">${COLORS.map((c) => `<span data-c="${c}" class="${c === val ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div>`;
@@ -389,10 +388,10 @@ async function renderInbox() {
 function renderFeed() { return renderInbox(); }   // tên cũ (2.x)
 
 // ------------------------------------------------------------------ Cài đặt
-const SET_TABS = [['prof', 'Hồ sơ'], ['notif', 'Thông báo'], ['perf', 'Hiệu năng'], ['look', 'Giao diện'], ['keys', 'Phím tắt'], ['upd', 'Cập nhật']];
+const SET_TABS = [['prof', 'Hồ sơ'], ['git', 'Git'], ['notif', 'Thông báo'], ['perf', 'Hiệu năng'], ['look', 'Giao diện'], ['keys', 'Phím tắt'], ['upd', 'Cập nhật']];
 function renderSettings() {
   const upd = S.update && ['available', 'ready', 'needFull'].includes(S.update.state);
-  const body = { prof: setProfiles, notif: setNotif, perf: setPerf, look: setLook, keys: setKeys, upd: setUpdate }[setTab] || setProfiles;
+  const body = { prof: setProfiles, git: setGit, notif: setNotif, perf: setPerf, look: setLook, keys: setKeys, upd: setUpdate }[setTab] || setProfiles;
   $('pSet').innerHTML = `<div class="set"><div class="setnav" role="tablist" aria-label="Cài đặt">${SET_TABS.map(([k, n]) => `<button role="tab" class="${setTab === k ? 'on' : ''}" data-t="${k}" aria-selected="${setTab === k}">${n}${k === 'upd' && upd ? '<span class="rcnt upd">↑</span>' : ''}</button>`).join('')}</div><div class="setbody"><div class="inner" id="setBody"></div></div></div>`;
   $('pSet').querySelectorAll('.setnav button').forEach((b) => { b.onclick = () => { setTab = b.dataset.t; if (setTab !== 'prof') editId = null; renderSettings(); }; });
   body();
@@ -401,7 +400,7 @@ function sw(id, on, attrs = '') { return `<button class="sw ${on ? 'on' : ''}" i
 
 function setProfiles() {
   if (editId) return profileEditor(editId === 'new' ? null : prof(editId));
-  $('setBody').innerHTML = `<h2>Hồ sơ</h2><div class="mute small" style="margin-bottom:10px">Mỗi hồ sơ = 1 bộ tài khoản riêng (Slack, Discord, Trình duyệt, Trello, Teams, cặp nick Git), phiên đăng nhập không lẫn nhau. ${MOD}+1…9 để đổi nhanh.</div>
+  $('setBody').innerHTML = `<h2>Hồ sơ</h2><div class="mute small" style="margin-bottom:10px">Mỗi hồ sơ = 1 bộ tài khoản riêng (Slack, Discord, Trình duyệt, Trello, Teams, nick đẩy Git), phiên đăng nhập không lẫn nhau. ${MOD}+1…9 để đổi nhanh.</div>
     <div class="list plist" style="padding:0">${S.profiles.map((p, i) => `<div class="item" data-edit="${p.id}">${ava(p)}<div style="min-width:0"><div class="t">${esc(p.name)}</div><div class="p">${['Slack', 'Discord', 'Trình duyệt', 'Trello', ...(p.teams ? ['Teams'] : []), 'Git'].join(' · ')}${p.gmail ? ' · ' + esc(p.gmail) : ''}</div></div>
       <div class="row"><button class="sm ghost" data-up="${p.id}" ${i ? '' : 'disabled'} title="Lên">↑</button><button class="sm ghost" data-down="${p.id}" ${i < S.profiles.length - 1 ? '' : 'disabled'} title="Xuống">↓</button><button class="sm" data-edit="${p.id}">Sửa</button></div></div>`).join('') || '<div class="mute">Chưa có hồ sơ nào.</div>'}</div>
     <div class="row" style="margin-top:12px"><button class="pri" id="sp_add">${GI.plus} Thêm hồ sơ</button><span class="grow"></span><button id="s_export">Xuất danh sách hồ sơ</button><button id="s_import">Nhập danh sách hồ sơ</button></div>
@@ -419,10 +418,9 @@ function profileForm(p) { closeAll(); panel = 'settings'; setTab = 'prof'; editI
 async function profileEditor(p) {
   const isNew = !p;
   p = p || { color: COLORS[S.profiles.length % COLORS.length], notify: true };
-  try { GS = await call('git:state'); } catch (_) { GS = GS || { accounts: [], profilePairs: {} }; }
+  try { GS = await call('git:state'); } catch (_) { GS = GS || { accounts: [], profilePairs: {}, profilePush: {} }; }
   if (setTab !== 'prof') return;
-  const gp = (!isNew && GS.profilePairs && GS.profilePairs[p.id]) || {};
-  const accOpts = (sel) => GS.accounts.map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.label)} (${esc(a.host)} / ${esc(a.user)})</option>`).join('');
+  const push = (!isNew && GS.profilePush && GS.profilePush[p.id]) || '';
   const sec = (k, title, inner) => `<div class="sect"><h3>${icon(k)}${title}</h3>${inner}</div>`;
   $('setBody').innerHTML = `<div class="row" style="margin-bottom:10px"><button class="sm ghost" id="f_back">← Danh sách hồ sơ</button></div>
   <h2>${isNew ? 'Hồ sơ mới' : 'Sửa hồ sơ: ' + esc(p.name)}</h2>
@@ -438,7 +436,8 @@ async function profileEditor(p) {
   ${sec('trello', 'Trello', `<div class="field"><label for="f_trello">Link bảng hoặc workspace mở sẵn</label><input id="f_trello" value="${esc(p.trelloUrl || '')}" placeholder="https://trello.com/w/tencongty"><span class="hint">Để trống = trang chủ Trello.</span></div>`)}
   ${sec('teams', 'Microsoft Teams', `<div class="toggle" style="border:0;padding-top:0"><span>Bật Teams cho hồ sơ này</span>${sw('f_teams', p.teams)}</div>
     <div class="field" id="f_teamsBox"><label for="f_teamsUrl">Link mở sẵn (tuỳ chọn)</label><input id="f_teamsUrl" value="${esc(p.teamsUrl || '')}" placeholder="https://teams.microsoft.com/v2/"></div>`)}
-  ${sec('git', 'Cặp nick Git', isNew ? '<div class="mute small">Lưu hồ sơ trước, rồi thêm nick ở mục Git của hồ sơ.</div>' : GS.accounts.length < 2 ? `<div class="mute small">Cần ít nhất 2 nick Git (nguồn và đích). <a href="#" id="f_gitGo">Mở Git của hồ sơ để thêm nick</a>.</div>` : `<div class="field"><label for="f_src">Nick nguồn (pull về)</label><select id="f_src"><option value="">— chọn —</option>${accOpts(gp.srcAcc)}</select></div><div class="field"><label for="f_dst">Nick đích (push lên, đứng tên commit)</label><select id="f_dst"><option value="">— chọn —</option>${accOpts(gp.dstAcc)}</select></div>`)}
+  ${sec('git', 'Git', `<div class="field"><label for="f_push">Nick đẩy (đứng tên commit trên repo đích)</label><select id="f_push"><option value="">— chọn —</option>${accOpts(push, GS.pullAcc)}</select>
+    <span class="hint">Kéo code luôn bằng nick kéo chung${GS.pullAcc ? ` (<b>${esc((accOf(GS.pullAcc) || {}).user || '')}</b>)` : ''}. <a href="#" id="f_gitGo">Thêm / quản lý nick ở Cài đặt › Git</a>.</span></div>`)}
   </div>
   <div class="row" style="margin-top:6px">${isNew ? '' : '<button class="err" id="f_del">Xoá hồ sơ</button>'}<span class="grow"></span><button id="f_cancel">Huỷ</button><button class="pri" id="f_save">Lưu</button></div>`;
   let logo = p.logo || '';
@@ -449,18 +448,19 @@ async function profileEditor(p) {
   $('f_logoPick').onclick = () => $('f_logoFile').click();
   $('f_logoFile').onchange = async (e) => { try { logo = await readLogo(e.target.files[0]); showLogo(); } catch (err) { toast(err.message, true); } e.target.value = ''; };
   $('f_logoDel').onclick = () => { logo = ''; showLogo(); };
-  if ($('f_gitGo')) $('f_gitGo').onclick = (e) => { e.preventDefault(); cur.profileId = p.id; selectTab('git'); };
+  if ($('f_gitGo')) $('f_gitGo').onclick = (e) => { e.preventDefault(); editId = null; setTab = 'git'; renderSettings(); };
   const back = () => { editId = null; renderSettings(); };
   $('f_back').onclick = back; $('f_cancel').onclick = back;
   $('f_save').onclick = async () => {
     const r = await call('prof:save', { id: p.id, name: $('f_name').value, slackUrl: $('f_slack').value, gmail: $('f_gmail').value, trelloUrl: $('f_trello').value, discordUrl: $('f_discord').value,
       teams: $('f_teams').classList.contains('on'), teamsUrl: $('f_teamsUrl').value, startPages: $('f_start').value.split(/\n+/).map((x) => x.trim()).filter(Boolean),
       color: pickedColor('f_color'), notify: p.notify !== false, notifyApps: p.notifyApps || {}, logo });
-    if ($('f_src') && $('f_dst') && $('f_src').value && $('f_dst').value && ($('f_src').value !== gp.srcAcc || $('f_dst').value !== gp.dstAcc)) {
-      const g = await call('git:saveProfilePair', { profileId: r.id, srcAcc: $('f_src').value, dstAcc: $('f_dst').value }).catch(() => null);
-      if (g && g.moved) toast(`Cặp nick mới áp dụng cho ${g.moved} dự án Git`);
+    let msg = 'Đã lưu hồ sơ';
+    if ($('f_push') && $('f_push').value !== push) {
+      const g = await call('git:setPush', { profileId: r.id, accId: $('f_push').value || null }).catch(() => null);
+      if (g && g.moved) msg += ` · nick đẩy mới áp dụng cho ${g.moved} dự án Git`;
     }
-    toast('Đã lưu hồ sơ'); editId = null;
+    toast(msg); editId = null;
     if (isNew) { cur.profileId = r.id; cur.tab = 'slack'; panel = 'web'; }
     await refresh();
   };
@@ -469,6 +469,34 @@ async function profileEditor(p) {
     const wipe = confirm('Xoá luôn dữ liệu đăng nhập (Slack, Google, Trello…) của hồ sơ này trên máy?\n(OK = xoá, Cancel = giữ)');
     await call('prof:delete', { id: p.id, wipe }); editId = null; if (cur.profileId === p.id) cur.profileId = null; await refresh();
   };
+}
+
+// Cài đặt › Git: nick kéo chung (một lần cho mọi hồ sơ) + danh sách nick + ghi chú chuyển dữ liệu (hiện một lần)
+async function setGit() {
+  try { GS = await call('git:state'); } catch (_) { return; }
+  if (setTab !== 'git' || !$('setBody')) return;
+  const usedAsPush = (id) => S.profiles.filter((p) => GS.profilePush[p.id] === id).map((p) => p.name);
+  const legacy = (GS.legacyPull || []).filter((x) => x.accId !== GS.pullAcc);
+  $('setBody').innerHTML = `<h2>Git</h2><div class="mute small" style="margin-bottom:10px">Kéo code từ repo nguồn bằng <b>một nick kéo chung</b> (nick của sếp), đẩy 1 commit sang repo đích bằng <b>nick đẩy riêng của từng hồ sơ</b> (chọn ở Cài đặt › Hồ sơ › Git). Commit chỉ đứng tên nick đẩy.</div>
+  ${GS.gitVersion ? '' : '<div class="warnbox">Máy chưa có <b>Git</b>. Mac: chạy <span class="mono">xcode-select --install</span>. Windows: cài Git for Windows (git-scm.com) rồi mở lại app.</div>'}
+  ${legacy.length && !GS.legacySeen ? `<div class="warnbox" id="sg_legacy"><b>Từ bản 3.0 mọi hồ sơ dùng chung một nick kéo.</b> App đã chọn <b>${esc((accOf(GS.pullAcc) || {}).label || '—')}</b> (nick nguồn của hồ sơ đầu tiên). Các hồ sơ trước đây kéo bằng nick khác:
+    <ul>${legacy.map((x) => { const a = accOf(x.accId); return `<li>${esc(x.profileName || 'hồ sơ đã xoá')}: ${a ? `${esc(a.label)} (${esc(a.user)})` : 'nick đã xoá'}</li>`; }).join('')}</ul>
+    Nick cũ vẫn giữ trong danh sách. Nếu repo nguồn của các hồ sơ đó chỉ nick cũ đọc được, hãy cho nick kéo chung quyền đọc repo đó (hoặc đổi nick kéo chung).
+    <div class="row" style="margin-top:6px"><span class="grow"></span><button class="sm" id="sg_seen">Đã hiểu</button></div></div>` : ''}
+  <div class="sect"><div class="field" style="margin:0"><label for="sg_pull">Nick kéo chung</label><div class="row"><select id="sg_pull" style="max-width:420px"><option value="">— chọn —</option>${accOpts(GS.pullAcc)}</select><button class="pri sm" id="sg_savePull">Lưu</button></div>
+    <span class="hint">Chỉ cần quyền đọc (Contents: Read / read_repository) trên các repo nguồn.</span></div></div>
+  <div class="sect"><h3>Nick Git (${GS.accounts.length})<span class="grow"></span><button class="pri sm" id="sg_add">${GI.plus} Thêm nick</button></h3>
+    ${GS.accounts.map((a) => { const u = usedAsPush(a.id); return `<div class="acc"><div class="row"><b>${esc(a.label)}</b><span class="badge">${a.auth === 'ssh' ? 'SSH key' : 'PAT'}</span>${a.id === GS.pullAcc ? '<span class="badge b-ok">nick kéo chung</span>' : ''}${u.length ? `<span class="badge">nick đẩy · ${esc(u.join(', '))}</span>` : ''}${statusBadge(a)}<span class="grow"></span>
+      <button class="sm" data-verify="${a.id}">Kiểm tra</button><button class="sm" data-editacc="${a.id}">Sửa</button></div>
+      <div class="mute small">${esc(a.host)} · ${esc(a.user)} · ${esc(a.email)}</div>
+      ${a.status && !a.status.ok ? `<div class="small" style="color:var(--err)">${esc(a.status.msg)}</div>` : ''}
+      ${a.auth === 'ssh' && a.pub ? `<details><summary class="small mute">Public key (dán lên trang SSH keys của nick)</summary><div class="pub mono">${esc(a.pub)}</div><button class="sm" data-copy="${esc(a.pub)}">Copy</button></details>` : ''}</div>`; }).join('') || '<div class="mute">Chưa có nick nào.</div>'}</div>`;
+  if ($('sg_seen')) $('sg_seen').onclick = async () => { await call('git:legacySeen'); setGit(); };
+  $('sg_savePull').onclick = async () => { await call('git:setPull', { accId: $('sg_pull').value || null }); toast('Đã lưu nick kéo chung'); setGit(); };
+  $('sg_add').onclick = () => accountForm(null);
+  $('setBody').querySelectorAll('[data-verify]').forEach((b) => { b.onclick = async () => { b.disabled = true; const r = await call('git:verify', { id: b.dataset.verify }); toast(r.ok ? `Đúng nick: ${r.who}` : r.msg, !r.ok); setGit(); }; });
+  $('setBody').querySelectorAll('[data-editacc]').forEach((b) => { b.onclick = () => accountForm(GS.accounts.find((a) => a.id === b.dataset.editacc)); });
+  $('setBody').querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('Đã copy public key'); }; });
 }
 
 function setNotif() {
@@ -574,8 +602,11 @@ function tokenBox(u) {
 
 function updDot() { const d = $('updDot'); if (d) d.classList.toggle('hidden', !(S && S.update && ['available', 'ready', 'needFull'].includes(S.update.state))); }
 
-// ------------------------------------------------------------------ git
-function accLabel(id) { const a = GS.accounts.find((x) => x.id === id); return a ? `${esc(a.label)} <span class="mute">(${esc(a.host)} / ${esc(a.user)})</span>` : '<span style="color:var(--err)">nick đã xoá</span>'; }
+// ------------------------------------------------------------------ git (3.0 bước 3: một nick kéo chung + mỗi hồ sơ một nick đẩy)
+function accOf(id) { return (GS && GS.accounts.find((x) => x.id === id)) || null; }
+function accLabel(id) { const a = accOf(id); return a ? `${esc(a.label)} <span class="mute">(${esc(a.host)} / ${esc(a.user)})</span>` : '<span style="color:var(--err)">chưa chọn</span>'; }
+function nickPill(id, empty) { const a = accOf(id); return a ? `<span class="nick" title="${esc(a.label)} · ${esc(a.host)}">${GI.branch} ${esc(a.user)}</span>` : `<span class="nick none">${esc(empty || 'chưa chọn')}</span>`; }
+function accOpts(sel, skip) { return GS.accounts.filter((a) => a.id !== skip).map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.label)} (${esc(a.host)} / ${esc(a.user)})</option>`).join(''); }
 function statusBadge(a) {
   if (a.auth === 'pat' && !a.hasToken) return '<span class="badge b-warn">chưa có token</span>';
   if (!a.status) return '<span class="badge">chưa kiểm tra</span>';
@@ -589,68 +620,193 @@ function branchDesc(p) {
   const d = p.dstMode === 'fixed' ? `vào ${esc(p.dstBranch)}` : p.dstMode === 'prefix' ? `vào ${esc(p.dstBranch)}&lt;nhánh&gt;` : 'trùng tên nhánh';
   return `${s} → ${d}`;
 }
+// owner/repo cho gọn (đường dẫn máy: 2 thư mục cuối)
+function shortRepo(u) {
+  const s = String(u || '').replace(/\.git$/, '').replace(/^[a-z]+:\/\/(?:[^@/]+@)?[^/]+\//i, '').replace(/^git@[^:]+:/, '');
+  return s.split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+}
+function fmtTime(t) { return t ? new Date(t).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
+function gitRunning(pairId) { return GS && GS.task && !GS.task.done && (GS.task.pairId === pairId || GS.task.kind === 'statusAll'); }
+function pairPill(x) {
+  if (gitRunning(x.id)) return { c: '', t: 'đang chạy…' };
+  const s = (x.last && x.last.status) || null; const r = GS.resolved && GS.resolved[x.id];
+  if (r && r.error) return { c: 'bad', t: 'lỗi', title: r.error };
+  if (!s) return { c: '', t: 'chưa kéo' };
+  if (s.state === 'error') return { c: 'bad', t: 'lỗi', title: s.error };
+  if (s.state === 'synced') return { c: 'ok', t: 'Đã khớp' };
+  if (s.state === 'dstNewer') return { c: 'bad', t: 'Đích mới hơn', title: 'Nhánh đích có commit không phải do app đẩy. Đẩy vẫn được (không ghi đè lịch sử), nhưng file trên nhánh đích sẽ thành code nguồn.' };
+  return { c: 'warn', t: s.ahead ? `${s.ahead} commit chưa đẩy` : 'Có thay đổi chưa đẩy' };
+}
 
 async function renderGit() {
   GS = await call('git:state');
   if (panel !== 'git') return;
   const pid = cur.profileId; const P = prof(pid);
-  const accs = GS.accounts.filter((a) => a.profileId === pid);
-  const others = GS.accounts.filter((a) => a.profileId !== pid);
   const pairs = GS.pairs.filter((x) => x.profileId === pid);
-  const gp = (GS.profilePairs && GS.profilePairs[pid]) || {}; const hasGp = !!(gp.srcAcc && gp.dstAcc);
-  const accOpts = (sel) => GS.accounts.map((a) => { const pr = prof(a.profileId); return `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.label)} (${esc(a.host)} / ${esc(a.user)})${pr && pr.id !== pid ? ' · ' + esc(pr.name) : ''}</option>`; }).join('');
+  const push = GS.profilePush[pid] || null;
   const busy = GS.task && !GS.task.done;
-  const nick = (id) => { const a = GS.accounts.find((x) => x.id === id); return a ? `<span class="nick">⑂ ${esc(a.user)}</span>` : ''; };
-  $('pGit').innerHTML = `<div class="head gitHead"><h1>Git</h1><span class="sub">Hồ sơ <b style="color:var(--ink)">${esc(P ? P.name : '')}</b> · đẩy code từ nick nguồn sang nick đích, không để lại dấu vết nguồn</span>${hasGp ? `<span class="grow"></span>${nick(gp.srcAcc)}<span>→</span>${nick(gp.dstAcc)}` : ''}</div><div class="pad">
-  ${GS.gitVersion ? '' : '<div class="warnbox">Máy chưa có <b>Git</b>. Mac: chạy <span class="mono">xcode-select --install</span>. Windows: cài Git for Windows (git-scm.com) rồi mở lại app.</div>'}
-  <div class="grid2"><div>
-    <div class="card"><h2>Nick Git của hồ sơ này <span class="grow"></span><button class="pri sm" id="g_addAcc">+ Thêm nick</button></h2>
-    ${accs.length ? accs.map((a) => `<div class="acc"><div class="row"><b>${esc(a.label)}</b><span class="badge">${a.auth === 'ssh' ? 'SSH key' : 'PAT'}</span>${statusBadge(a)}<span class="grow"></span>
-      <button class="sm" data-verify="${a.id}">Kiểm tra</button><button class="sm" data-editacc="${a.id}">Sửa</button></div>
-      <div class="mute small">${esc(a.host)} · ${esc(a.user)} · ${esc(a.email)}</div>
-      ${a.status && !a.status.ok ? `<div class="small" style="color:var(--err)">${esc(a.status.msg)}</div>` : ''}
-      ${a.auth === 'ssh' && a.pub ? `<details><summary class="small mute">Public key (dán lên trang SSH keys của nick)</summary><div class="pub mono">${esc(a.pub)}</div><button class="sm" data-copy="${esc(a.pub)}">Copy</button></details>` : ''}</div>`).join('') : '<div class="mute">Chưa có nick nào gắn với hồ sơ này.</div>'}
-    ${others.length ? `<div class="mute small" style="margin-top:8px">Nick ở hồ sơ khác vẫn chọn được khi tạo cặp (${others.length} nick).</div>` : ''}</div>
-    <div class="card"><h2>Nhật ký <span class="badge ${GS.task ? (GS.task.done ? (GS.task.ok ? 'b-ok' : 'b-err') : '') : ''}" id="g_state">${GS.task ? (GS.task.done ? (GS.task.ok ? 'xong' : 'lỗi') : 'đang chạy…') : 'chưa chạy'}</span><span class="grow"></span><button class="sm" id="g_clearLog">Xoá</button></h2><div id="log"></div></div>
-  </div><div>
-    <div class="card"><h2>Cặp nick của hồ sơ</h2>
-      <div class="row"><div class="grow"><label>Nick nguồn (pull về)</label><select id="g_srcAcc"><option value="">— chọn —</option>${accOpts(gp.srcAcc)}</select></div><div class="arrow" style="align-self:flex-end;padding:0 6px 8px">➜</div>
-      <div class="grow"><label>Nick đích (push lên, đứng tên commit)</label><select id="g_dstAcc"><option value="">— chọn —</option>${accOpts(gp.dstAcc)}</select></div></div>
-      <div class="row" style="margin-top:8px"><span class="mute small grow">Mọi dự án của hồ sơ dùng cặp nick này. Commit đẩy lên chỉ đứng tên nick đích, không mang nhánh, mã commit, tên hay email nick nguồn.</span><button class="sm pri" id="g_savePair">Lưu cặp nick</button></div></div>
-    <div class="card"><h2>Dự án (${pairs.length}) <span class="grow"></span><button class="pri sm" id="g_addPair" ${hasGp ? '' : 'disabled title="Chọn và lưu cặp nick trước"'}>+ Thêm dự án</button></h2>
-    ${pairs.length ? pairs.map((p) => { const l = p.last || {}; const pr = GS.prepared[p.id]; const off = hasGp && (p.srcAcc !== gp.srcAcc || p.dstAcc !== gp.dstAcc); const h = p.history || []; return `<div class="pair"><div class="row"><span class="chip" style="background:${esc(p.color)}"></span><b>${esc(p.name)}</b>${off ? '<span class="badge b-err" title="Dự án này đang dùng nick khác với cặp nick của hồ sơ. Bấm Lưu cặp nick để áp dụng cho mọi dự án.">nick khác cặp</span>' : ''}<span class="grow"></span>
-      <button class="sm" data-pull="${p.id}" ${busy ? 'disabled' : ''}>Pull</button><button class="sm pri" data-prep="${p.id}" ${busy ? 'disabled' : ''}>Pull + Push</button>${pr && !pr.noChange ? `<button class="sm ok" data-review="${p.id}">Xem & đẩy</button>` : ''}<button class="sm" data-hist="${p.id}">Lịch sử (${h.length})</button><button class="sm" data-editpair="${p.id}">Sửa</button></div>
-      <div class="flow"><div class="side"><div class="mono">${esc(p.srcUrl)}</div></div><div class="arrow">➜</div><div class="side"><div class="mono">${esc(p.dstUrl)}</div></div></div>
-      <div class="small mute">${branchDesc(p)} · mẫu commit "${esc(p.message)}"</div>
-      <div class="small mute">${l.sha ? `Pull gần nhất: <b>${esc(l.branch)}</b> @ ${esc(l.sha.slice(0, 8))} (${new Date(l.pulledAt).toLocaleString()})` : 'Chưa pull lần nào.'}${h[0] ? ` · Đẩy gần nhất ${new Date(h[0].at).toLocaleString()}: "${esc(h[0].message.split('\n')[0].slice(0, 60))}"` : (l.pushedAt ? ` · Đẩy gần nhất ${new Date(l.pushedAt).toLocaleString()}` : '')}${l.pushedSha && l.sha && l.pushedSha !== l.sha ? ' · <b style="color:var(--warn)">nguồn có code mới chưa đẩy</b>' : ''}</div></div>`; }).join('') : `<div class="mute">${hasGp ? 'Chưa có dự án. Mỗi dự án = 1 repo nguồn + 1 repo đích, pull/push bằng cặp nick ở trên.' : 'Chọn cặp nick nguồn → đích ở trên, rồi thêm dự án.'}</div>`}</div>
-  </div></div></div>`;
-  $('g_addAcc').onclick = () => accountForm(null);
+  $('pGit').innerHTML = `<div class="head"><h1>Git</h1><span class="sub">Kéo code bằng nick của sếp → đẩy 1 commit sang repo đích bằng nick của hồ sơ, không để lại dấu vết nguồn</span><span class="grow"></span>
+    <button id="g_pullAll" ${busy || !pairs.length ? 'disabled' : ''}>⟳ Kéo mới tất cả</button></div>
+  ${GS.gitVersion ? '' : '<div class="warnbox" style="margin:0 22px 12px">Máy chưa có <b>Git</b>. Mac: chạy <span class="mono">xcode-select --install</span>. Windows: cài Git for Windows (git-scm.com) rồi mở lại app.</div>'}
+  <div class="gitpair" id="g_strip"><span class="mute">Nick kéo:</span>${nickPill(GS.pullAcc)}<span class="arr">→</span><span class="mute">Nick đẩy của hồ sơ <b style="color:var(--ink)">${esc(P ? P.name : '')}</b>:</span>${nickPill(push)}
+    <button class="sm" id="g_change" style="margin-left:auto">Đổi</button></div>
+  <div class="gcards">${pairs.map((x) => { const pl = pairPill(x); const h = x.history || []; const err = (x.last && x.last.status && x.last.status.state === 'error') ? x.last.status.error : ((GS.resolved[x.id] || {}).error || '');
+    return `<div class="gcard" data-pair="${x.id}"><div class="row"><span class="chip" style="background:${esc(x.color)}"></span><h3>${esc(x.name)}</h3>
+      <span class="pill ${pl.c}" style="margin-left:auto" ${pl.title ? `title="${esc(pl.title)}"` : ''}>${esc(pl.t)}</span></div>
+      <div class="repos"><span class="mono" title="${esc(x.srcUrl)}">${esc(shortRepo(x.srcUrl))}</span><span class="arr">→</span><span class="mono" title="${esc(x.dstUrl)}">${esc(shortRepo(x.dstUrl))}</span></div>
+      <div class="mute small">Nhánh: ${branchDesc(x)}${h[0] ? ` · lần đẩy cuối ${esc(fmtTime(h[0].at))}` : ' · chưa đẩy lần nào'}</div>
+      ${err ? `<div class="small gerr">${esc(err.split('\n')[0])}</div>` : ''}
+      <div class="row"><button class="pri sm" data-push="${x.id}" ${busy ? 'disabled' : ''}>⇪ Đẩy</button><button class="sm" data-hist="${x.id}">Lịch sử${h.length ? ` (${h.length})` : ''}</button><button class="sm" data-pull="${x.id}" ${busy ? 'disabled' : ''}>Kéo</button><span class="grow"></span><button class="sm ghost" data-editpair="${x.id}" title="Sửa dự án Git">Sửa</button></div></div>`; }).join('')}
+    <button class="gcard add" id="g_addPair">${GI.plus} Thêm dự án</button></div>
+  <details class="glog" ${busy ? 'open' : ''}><summary>Nhật ký <span class="badge ${GS.task ? (GS.task.done ? (GS.task.ok ? 'b-ok' : 'b-err') : '') : ''}" id="g_state">${GS.task ? (GS.task.done ? (GS.task.ok ? 'xong' : 'lỗi') : 'đang chạy…') : 'chưa chạy'}</span></summary><div id="log"></div><div class="row" style="margin-top:6px"><span class="grow"></span><button class="sm ghost" id="g_clearLog">Xoá nhật ký</button></div></details>`;
+  $('g_pullAll').onclick = () => call('git:statusAll', { profileId: pid }).then(() => { toast(`Đang kéo mới ${pairs.length} dự án…`); renderGit(); }).catch(() => {});
+  $('g_change').onclick = () => nickDrawer();
   $('g_addPair').onclick = () => pairForm(null);
-  $('g_savePair').onclick = async () => {
-    const r = await call('git:saveProfilePair', { profileId: pid, srcAcc: $('g_srcAcc').value, dstAcc: $('g_dstAcc').value });
-    toast(r.moved ? `Đã lưu cặp nick, áp dụng cho ${r.moved} dự án` : 'Đã lưu cặp nick'); renderGit();
-  };
-  document.querySelectorAll('[data-hist]').forEach((b) => { b.onclick = () => showHistory(GS.pairs.find((a) => a.id === b.dataset.hist)); });
   $('g_clearLog').onclick = async () => { await call('git:clearLog'); $('log').innerHTML = ''; };
-  document.querySelectorAll('[data-verify]').forEach((b) => { b.onclick = async () => { b.disabled = true; const r = await call('git:verify', { id: b.dataset.verify }); toast(r.ok ? `Đúng nick: ${r.who}` : r.msg, !r.ok); renderGit(); }; });
-  document.querySelectorAll('[data-editacc]').forEach((b) => { b.onclick = () => accountForm(GS.accounts.find((a) => a.id === b.dataset.editacc)); });
-  document.querySelectorAll('[data-editpair]').forEach((b) => { b.onclick = () => pairForm(GS.pairs.find((a) => a.id === b.dataset.editpair)); });
-  document.querySelectorAll('[data-pull]').forEach((b) => { b.onclick = () => runGit(b.dataset.pull, 'pull'); });
-  document.querySelectorAll('[data-prep]').forEach((b) => { b.onclick = () => runGit(b.dataset.prep, 'prepare'); });
-  document.querySelectorAll('[data-review]').forEach((b) => { b.onclick = () => showConfirm(GS.prepared[b.dataset.review]); });
-  document.querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('Đã copy public key'); }; });
+  $('pGit').querySelectorAll('[data-push]').forEach((b) => { b.onclick = () => openPush(b.dataset.push); });
+  $('pGit').querySelectorAll('[data-hist]').forEach((b) => { b.onclick = () => showHistory(GS.pairs.find((a) => a.id === b.dataset.hist)); });
+  $('pGit').querySelectorAll('[data-pull]').forEach((b) => { b.onclick = () => runGit(b.dataset.pull, 'status'); });
+  $('pGit').querySelectorAll('[data-editpair]').forEach((b) => { b.onclick = () => pairForm(GS.pairs.find((a) => a.id === b.dataset.editpair)); });
   const lg = await call('git:log', { all: true });
   lg.lines.forEach(addLine);
 }
 
 function addLine(l) {
-  const box = $('log'); if (!box) return;
-  const d = document.createElement('div'); d.className = 'k-' + l.k; d.textContent = `${l.t}  ${l.m}`; box.appendChild(d); box.scrollTop = box.scrollHeight;
+  const box = $('log'); if (box) { const d = document.createElement('div'); d.className = 'k-' + l.k; d.textContent = `${l.t}  ${l.m}`; box.appendChild(d); box.scrollTop = box.scrollHeight; }
+  const dl = $('dr_line'); if (dl && l.k !== 'head') dl.textContent = l.m;   // ngăn Đẩy đang chờ: hiện bước đang chạy
 }
 
 async function runGit(pairId, kind) {
   await call('git:run', { pairId, kind });
   if (panel === 'git') renderGit();
+}
+
+// ---- ngăn kéo bên phải (Đẩy, Lịch sử, Đổi nick, chi tiết dự án)
+let drawerKind = null;   // push | hist | nick | proj
+let drawerId = null;
+function openDrawer(kind, id, head, body) {
+  drawerKind = kind; drawerId = id;
+  $('dh').innerHTML = `${head}<button class="tbtn dclose" id="d_close" title="Đóng (Esc)" aria-label="Đóng">✕</button>`;
+  $('db').innerHTML = body;
+  $('drawer').classList.remove('hidden'); $('dscrim').classList.remove('hidden');
+  $('d_close').onclick = () => closeDrawer();
+  syncPeek();
+}
+function closeDrawer() {
+  if ($('drawer').classList.contains('hidden')) return;
+  $('drawer').classList.add('hidden'); $('dscrim').classList.add('hidden'); drawerKind = null; drawerId = null;
+  syncPeek();
+}
+function drawerOpen(kind) { return !$('drawer').classList.contains('hidden') && (!kind || drawerKind === kind); }
+
+// ⇪ Đẩy: kéo nguồn + chuẩn bị 1 commit (git:run prepare) → danh sách file + ô nội dung commit + kiểm dấu vết → Đẩy lên
+let pushing = false;
+async function openPush(pairId) {
+  if (!GS || !GS.pairs.some((x) => x.id === pairId)) GS = await call('git:state');
+  const x = GS.pairs.find((p) => p.id === pairId); if (!x) return;
+  pushing = false;
+  openDrawer('push', pairId, `<div class="dt"><b>Đẩy ${esc(x.name)}</b><span class="mute small mono">${esc(shortRepo(x.dstUrl))}</span></div>`,
+    `<div class="mute">Đang kéo code nguồn và chuẩn bị commit…</div><div class="prog ind"><div></div></div><div class="mute small mono" id="dr_line"></div>`);
+  try { await call('git:run', { pairId, kind: 'prepare' }); } catch (e) { pushError(e.message); return; }
+  if (panel === 'git') renderGit();
+}
+function pushError(msg) {
+  if (!drawerOpen('push')) return;
+  const id = drawerId;
+  $('db').innerHTML = `<div class="warnbox derr" id="c_err">${esc(msg)}</div><div class="row"><span class="grow"></span><button id="c_retry">Thử lại</button></div>`;
+  $('c_retry').onclick = () => openPush(id);
+}
+function fileRows(pr) {
+  const cls = { A: 'a', D: 'd', M: 'm', R: 'm', C: 'a', T: 'm' }; const sign = { a: '+', d: '−', m: '~' };
+  const rows = (pr.files || []).map((f) => { const [st, ...rest] = f.split('\t'); const k = cls[st[0]] || 'm'; return `<div class="${k}">${sign[k]} ${esc(rest.join(' → '))}</div>`; });
+  return rows.join('') + (pr.fileCount > (pr.files || []).length ? `<div class="mute">… và ${pr.fileCount - pr.files.length} file khác</div>` : '');
+}
+function fillPush(pr) {
+  if (!drawerOpen('push') || drawerId !== pr.pairId) return;
+  const x = GS.pairs.find((p) => p.id === pr.pairId) || { dstUrl: pr.dstUrl };
+  if (pr.noChange) {
+    $('db').innerHTML = `<div class="pill ok big">✓ Repo đích đã giống code nguồn, không có gì để đẩy.</div><div class="mute small">Nhánh đích <b>${esc(pr.dstBranch)}</b> · code lấy từ nhánh ${esc(pr.srcBranch)}</div>`;
+    return;
+  }
+  $('db').innerHTML = `<div class="mute">Sẽ tạo <b>1 commit</b> đứng tên <b>${esc(pr.dstUser)}</b> &lt;${esc(pr.dstEmail)}&gt; trên nhánh <b>${esc(pr.dstBranch)}</b>${pr.newBranch ? ' (nhánh mới)' : ''}. Code lấy từ nhánh ${esc(pr.srcBranch)}.</div>
+    <div><div class="row"><b>${pr.fileCount} file thay đổi</b><span class="mute small">${esc(pr.stat || '')}</span></div><div class="diff mono" id="c_files">${fileRows(pr)}</div></div>
+    <div class="field"><label for="c_msg">Nội dung commit</label><textarea id="c_msg" rows="3" spellcheck="false">${esc(pr.message)}</textarea></div>
+    <div><span class="pill" id="c_trace">Đang kiểm dấu vết…</span></div>
+    ${pr.lfs ? '<div class="warnbox">Repo nguồn dùng Git LFS: chỉ chép file con trỏ LFS, file lớn sẽ không có trên repo đích.</div>' : ''}
+    <div class="mute small">Không mang lịch sử, nhánh, mã commit, tên hay email nick kéo. Không bao giờ ghi đè (force push).</div>
+    <div id="c_prog" class="hidden"><div class="prog ind"><div></div></div><div class="mute small mono" id="dr_line">Đang đẩy…</div></div>
+    <div class="warnbox derr hidden" id="c_err"></div>
+    <button class="pri wide" id="c_push">⇪ Đẩy lên ${esc(shortRepo(x.dstUrl))}</button>`;
+  let traceOk = false; let seq = 0;
+  const check = async () => {
+    const my = ++seq; const msg = $('c_msg').value.trim(); const pill = $('c_trace');
+    if (!msg) { traceOk = false; pill.className = 'pill bad'; pill.textContent = '✕ Nội dung commit không được để trống'; $('c_push').disabled = true; return; }
+    const r = await mt.call('git:trace', { pairId: pr.pairId, message: msg }); if (my !== seq || !$('c_trace')) return;
+    const hits = (r.ok && r.data.hits) || [];
+    traceOk = !hits.length;
+    pill.className = 'pill ' + (traceOk ? 'ok' : 'bad');
+    pill.textContent = traceOk ? '✓ Không có tên/email/repo nguồn trong nội dung' : '✕ Còn dấu vết nguồn: ' + hits.join(', ');
+    $('c_push').disabled = !traceOk || pushing;
+  };
+  $('c_msg').addEventListener('input', () => { clearTimeout(check.h); check.h = setTimeout(check, 250); });
+  check();
+  $('c_push').onclick = async () => {
+    const message = $('c_msg').value.trim();
+    if (!message || !traceOk) return;
+    pushing = true; $('c_push').disabled = true; $('c_msg').readOnly = true; $('c_prog').classList.remove('hidden'); $('c_err').classList.add('hidden');
+    try { await call('git:push', { pairId: pr.pairId, message }); } catch (e) { pushing = false; pushFailed(e.message); }
+  };
+}
+function pushFailed(msg) {
+  pushing = false;
+  if (!drawerOpen('push') || !$('c_err')) return;
+  $('c_prog').classList.add('hidden'); $('c_msg').readOnly = false;
+  const id = drawerId;
+  $('c_err').innerHTML = `${esc(msg)}${/từ chối|Chưa chuẩn bị/.test(msg) ? '<div class="row" style="margin-top:6px"><span class="grow"></span><button class="sm" id="c_again">Chuẩn bị lại</button></div>' : ''}`;
+  $('c_err').classList.remove('hidden'); $('c_push').disabled = false;
+  if ($('c_again')) $('c_again').onclick = () => openPush(id);
+}
+// kéo / đẩy xong (main gửi git:done)
+function gitDone(d) {
+  if (d.kind === 'prepare' && drawerOpen('push') && drawerId === d.pairId) { if (d.ok && d.prepared) fillPush(d.prepared); else pushError(d.error || 'Chuẩn bị đẩy bị lỗi, xem Nhật ký.'); return; }
+  if (d.kind === 'push') {
+    const x = GS && GS.pairs.find((p) => p.id === d.pairId);
+    if (d.ok) { pushing = false; if (drawerOpen('push') && drawerId === d.pairId) { drawerKind = null; closeDrawer(); } toast(`Đã đẩy ${x ? x.name : ''} lên ${x ? shortRepo(x.dstUrl) : 'repo đích'} ✓`); }
+    else if (drawerOpen('push') && drawerId === d.pairId) pushFailed(d.error || 'Đẩy bị lỗi, xem Nhật ký.');
+    else toast(d.error || 'Đẩy bị lỗi', true);
+    return;
+  }
+  if (d.kind === 'status' || d.kind === 'statusAll') toast(d.ok ? 'Đã kéo mới ✓' : (d.error || 'Kéo bị lỗi').split('\n')[0], !d.ok);
+  else if (!d.ok) toast((d.error || 'Việc Git bị lỗi, xem Nhật ký').split('\n')[0], true);
+}
+
+function showHistory(p) {
+  if (!p) return;
+  const h = p.history || [];
+  openDrawer('hist', p.id, `<div class="dt"><b>Lịch sử đẩy · ${esc(p.name)}</b><span class="mute small mono">${esc(shortRepo(p.dstUrl))}</span></div>`,
+    h.length ? h.map((x, i) => `<div class="hrow"><div class="row"><b>${esc(fmtTime(x.at))}</b><span class="badge">${esc(x.branch)}</span><span class="mono small mute">${esc((x.commit || '').slice(0, 10))}</span><span class="grow"></span><button class="sm" data-hcopy="${i}">Copy</button></div><div class="hmsg">${esc(x.message)}</div><div class="small mute">${x.files || 0} file thay đổi</div></div>`).join('')
+      : '<div class="mute">Chưa đẩy lần nào (lịch sử có từ bản 2.8).</div>');
+  $('db').querySelectorAll('[data-hcopy]').forEach((b) => { b.onclick = () => { navigator.clipboard.writeText(h[+b.dataset.hcopy].message); toast('Đã copy nội dung commit'); }; });
+}
+
+// "Đổi" trên dải nick: nick kéo chung (mọi hồ sơ) + nick đẩy của hồ sơ đang chọn
+function nickDrawer() {
+  const pid = cur.profileId; const P = prof(pid); const push = GS.profilePush[pid] || '';
+  openDrawer('nick', pid, `<div class="dt"><b>Nick Git</b><span class="mute small">Hồ sơ ${esc(P ? P.name : '')}</span></div>`,
+    `<div class="field"><label for="n_pull">Nick kéo (dùng chung cho mọi hồ sơ)</label><select id="n_pull"><option value="">— chọn —</option>${accOpts(GS.pullAcc)}</select><span class="hint">Nick của sếp, chỉ dùng để kéo code từ repo nguồn. Đổi ở đây là đổi cho mọi hồ sơ.</span></div>
+    <div class="field"><label for="n_push">Nick đẩy của hồ sơ ${esc(P ? P.name : '')}</label><select id="n_push"><option value="">— chọn —</option>${accOpts(push)}</select><span class="hint">Đứng tên commit đẩy lên repo đích của mọi dự án Git trong hồ sơ này.</span></div>
+    ${GS.accounts.length < 2 ? '<div class="warnbox small">Cần ít nhất 2 nick: 1 nick kéo + 1 nick đẩy.</div>' : ''}
+    <div class="row"><button class="sm" id="n_add">${GI.plus} Thêm nick</button><button class="sm ghost" id="n_manage">Quản lý nick ở Cài đặt › Git</button><span class="grow"></span><button class="pri" id="n_save">Lưu</button></div>`);
+  $('n_add').onclick = () => accountForm(null);
+  $('n_manage').onclick = () => { closeDrawer(); panel = 'settings'; setTab = 'git'; editId = null; render(); };
+  $('n_save').onclick = async () => {
+    const pull = $('n_pull').value; const pu = $('n_push').value;
+    if (pull && pull === pu) { toast('Nick kéo và nick đẩy phải khác nhau.', true); return; }
+    if (pu !== push && push && pull === push) await call('git:setPush', { profileId: pid, accId: null });   // đổi chéo: nhả nick đẩy cũ để nó thành nick kéo
+    if (pull !== (GS.pullAcc || '')) await call('git:setPull', { accId: pull || null });
+    if (pu !== push) await call('git:setPush', { profileId: pid, accId: pu || null });
+    closeDrawer(); toast('Đã lưu nick Git'); renderGit();
+  };
 }
 
 function accountForm(a) {
@@ -659,10 +815,10 @@ function accountForm(a) {
   <label>Tên gợi nhớ</label><input id="a_label" value="${esc(a.label || '')}" placeholder="Github cá nhân / Gitlab công ty">
   <div class="row"><div class="grow"><label>Máy chủ</label><input id="a_host" value="${esc(a.host || 'github.com')}" placeholder="github.com / gitlab.com / gitlab.congty.vn"></div>
   <div class="grow"><label>Username</label><input id="a_user" value="${esc(a.user || '')}"></div></div>
-  <label>Email (đứng tên commit khi nick này là nick ĐÍCH)</label><input id="a_email" value="${esc(a.email || '')}">
+  <label>Email (đứng tên commit khi nick này là nick ĐẨY)</label><input id="a_email" value="${esc(a.email || '')}">
   <label>Cách đăng nhập</label>${seg('a_auth', [['pat', '🔑 Token (PAT)'], ['ssh', '🗝️ SSH key']], a.auth)}
   <div id="a_patBox"><label>Personal Access Token ${a.hasToken ? '<span class="badge b-ok">đã lưu, để trống = giữ</span>' : ''}</label><input id="a_token" type="password" placeholder="ghp_… / glpat-…">
-    <div class="mute small">Quyền tối thiểu: GitHub fine-grained → Contents (Read, hoặc Read and write cho nick đích), chỉ chọn repo cần. GitLab → read_repository (+ write_repository cho nick đích) + read_user. Token cất trong kho bảo mật của máy (Keychain / DPAPI), không ghi ra file.</div></div>
+    <div class="mute small">Quyền tối thiểu: GitHub fine-grained → Contents (Read cho nick kéo, Read and write cho nick đẩy), chỉ chọn repo cần. GitLab → read_repository (+ write_repository cho nick đẩy) + read_user. Token cất trong kho bảo mật của máy (Keychain / DPAPI), không ghi ra file.</div></div>
   <div id="a_sshBox"><label>SSH key</label><div class="row"><span class="mono grow" id="a_keyPath">${esc(a.keyPath || 'Tự tạo key riêng cho nick này (khuyên dùng)')}</span><button class="sm" id="a_pick">Chọn key có sẵn…</button></div>
     <div class="mute small">Lưu xong, app hiện public key để dán lên trang SSH keys của nick. Key chỉ dùng cho nick này, không đụng ~/.ssh/config.</div></div>
   <div class="row" style="margin-top:16px">${a.id ? '<button class="err" id="a_del">Xoá nick</button>' : ''}<span class="grow"></span><button id="a_cancel">Huỷ</button><button class="pri" id="a_save">Lưu</button></div>`);
@@ -671,76 +827,47 @@ function accountForm(a) {
   $('a_auth').addEventListener('change', swa); swa();
   $('a_pick').onclick = async () => { const k = await call('git:chooseKey'); if (k) { keyPath = k; $('a_keyPath').textContent = k; } };
   $('a_cancel').onclick = closeModal;
+  const after = async () => { GS = await call('git:state'); if (panel === 'git') await renderGit(); if (panel === 'settings') renderSettings(); if (drawerOpen('nick')) nickDrawer(); };
   $('a_save').onclick = async () => {
     const r = await call('git:saveAccount', { id: a.id, profileId: a.profileId || cur.profileId, label: $('a_label').value, host: $('a_host').value, user: $('a_user').value, email: $('a_email').value, auth: segVal('a_auth'), token: $('a_token').value, keyPath });
-    closeModal(); toast('Đã lưu nick'); await renderGit();
+    closeModal(); toast('Đã lưu nick'); await after();
     if (r.pub) {
       openModal(`<h3>Dán public key này lên nick</h3><div class="mute small">GitHub: Settings → SSH and GPG keys → New SSH key. GitLab: Preferences → SSH Keys.</div><div class="pub mono">${esc(r.pub)}</div><div class="row" style="margin-top:12px"><span class="grow"></span><button id="k_copy">Copy</button><button class="pri" id="k_ok">Xong, kiểm tra nick</button></div>`);
       $('k_copy').onclick = () => { navigator.clipboard.writeText(r.pub); toast('Đã copy'); };
-      $('k_ok').onclick = async () => { closeModal(); const v = await call('git:verify', { id: r.id }); toast(v.ok ? `Đúng nick: ${v.who}` : v.msg, !v.ok); renderGit(); };
+      $('k_ok').onclick = async () => { closeModal(); const v = await call('git:verify', { id: r.id }); toast(v.ok ? `Đúng nick: ${v.who}` : v.msg, !v.ok); after(); };
     }
   };
-  if (a.id) $('a_del').onclick = async () => { if (!confirm(`Xoá nick "${a.label}"?`)) return; await call('git:deleteAccount', { id: a.id }); closeModal(); renderGit(); };
+  if (a.id) $('a_del').onclick = async () => { if (!confirm(`Xoá nick "${a.label}"?`)) return; await call('git:deleteAccount', { id: a.id }); closeModal(); after(); };
 }
 
 function pairForm(p) {
   p = p || { srcMode: 'newest', dstMode: 'same', message: 'Cập nhật {branch} {date}', color: COLORS[5], profileId: cur.profileId };
-  const gp = (GS.profilePairs && GS.profilePairs[p.profileId || cur.profileId]) || {};
-  openModal(`<h3>${p.id ? 'Sửa dự án' : 'Dự án mới'}</h3>
-  <div class="mute small">Pull/push bằng cặp nick của hồ sơ: <b>${accLabel(gp.srcAcc)}</b> ➜ <b>${accLabel(gp.dstAcc)}</b></div>
+  const pid = p.profileId || cur.profileId;
+  openModal(`<h3>${p.id ? 'Sửa dự án Git' : 'Dự án Git mới'}</h3>
+  <div class="mute small">Kéo bằng nick chung <b>${accLabel(GS.pullAcc)}</b> ➜ đẩy bằng nick của hồ sơ <b>${accLabel(GS.profilePush[pid])}</b></div>
   <label>Tên dự án</label><input id="p_name" value="${esc(p.name || '')}" placeholder="Screw Bubble → repo công ty">
   <label>Màu</label>${colorPicker('p_color', p.color)}
-  <div class="card" style="margin-top:12px"><h2>Nguồn (pull về)</h2>
+  <div class="card" style="margin-top:12px"><h2>Nguồn (kéo về)</h2>
     <label>Repo nguồn</label><input id="p_srcUrl" value="${esc(p.srcUrl || '')}" placeholder="https://github.com/ten/repo hoặc git@github.com:ten/repo.git">
     <label>Lấy nhánh nào</label>${seg('p_srcMode', [['newest', 'Mới nhất (tự động)'], ['fixed', 'Cố định'], ['pattern', 'Mới nhất theo mẫu']], p.srcMode)}
     <input id="p_srcBranch" value="${esc(p.srcBranch || '')}" placeholder="main  hoặc  release/*" style="margin-top:6px"></div>
-  <div class="card"><h2>Đích (push lên)</h2>
-    <label>Repo đích</label><input id="p_dstUrl" value="${esc(p.dstUrl || '')}" placeholder="https://gitlab.congty.vn/team/repo">
+  <div class="card"><h2>Đích (đẩy lên)</h2>
+    <label>Repo đích (khác repo nguồn)</label><input id="p_dstUrl" value="${esc(p.dstUrl || '')}" placeholder="https://gitlab.congty.vn/team/repo">
     <label>Đẩy vào nhánh</label>${seg('p_dstMode', [['same', 'Trùng tên nhánh nguồn'], ['fixed', 'Nhánh cố định'], ['prefix', 'Thêm tiền tố']], p.dstMode)}
     <input id="p_dstBranch" value="${esc(p.dstBranch || '')}" placeholder="main  hoặc tiền tố  sync/" style="margin-top:6px">
-    <label>Nội dung commit</label><input id="p_msg" value="${esc(p.message || '')}"><div class="mute small">Mẫu điền sẵn khi đẩy (vẫn sửa được ở bước xác nhận). Biến: {branch} = nhánh đích, {date} = ngày đẩy. Không có biến nào lấy thông tin nguồn.</div></div>
+    <label>Mẫu nội dung commit</label><input id="p_msg" value="${esc(p.message || '')}"><div class="mute small">Điền sẵn khi đẩy (vẫn sửa được trong ngăn Đẩy). Biến: {branch} = nhánh đích, {date} = ngày đẩy. Không có biến nào lấy thông tin nguồn.</div></div>
   <div class="row" style="margin-top:12px">${p.id ? '<button class="err" id="p_del">Xoá dự án</button>' : ''}<span class="grow"></span><button id="p_cancel">Huỷ</button><button class="pri" id="p_save">Lưu</button></div>`);
   const upd = () => { $('p_srcBranch').classList.toggle('hidden', segVal('p_srcMode') === 'newest'); $('p_dstBranch').classList.toggle('hidden', segVal('p_dstMode') === 'same'); };
   $('p_srcMode').addEventListener('change', upd); $('p_dstMode').addEventListener('change', upd); upd();
   $('p_cancel').onclick = closeModal;
   $('p_save').onclick = async () => {
-    await call('git:savePair', { id: p.id, profileId: p.profileId || cur.profileId, name: $('p_name').value, color: pickedColor('p_color'), srcAcc: gp.srcAcc, srcUrl: $('p_srcUrl').value, srcMode: segVal('p_srcMode'), srcBranch: $('p_srcBranch').value, dstAcc: gp.dstAcc, dstUrl: $('p_dstUrl').value, dstMode: segVal('p_dstMode'), dstBranch: $('p_dstBranch').value, message: $('p_msg').value });
-    closeModal(); toast('Đã lưu dự án'); renderGit();
+    await call('git:savePair', { id: p.id, profileId: pid, name: $('p_name').value, color: pickedColor('p_color'), srcUrl: $('p_srcUrl').value, srcMode: segVal('p_srcMode'), srcBranch: $('p_srcBranch').value, dstUrl: $('p_dstUrl').value, dstMode: segVal('p_dstMode'), dstBranch: $('p_dstBranch').value, message: $('p_msg').value });
+    closeModal(); toast('Đã lưu dự án Git'); renderGit();
   };
   if (p.id) $('p_del').onclick = async () => { if (!confirm(`Xoá dự án "${p.name}"?`)) return; await call('git:deletePair', { id: p.id }); closeModal(); renderGit(); };
 }
-
-function showConfirm(pr) {
-  if (!pr) return;
-  openModal(`<h3>Xác nhận đẩy lên repo đích</h3>
-  ${pr.noChange ? '<div class="warnbox">Repo đích đã giống hệt code nguồn, không có gì để đẩy.</div>' : ''}
-  <div class="kv"><div>Nick đích</div><div><b>${esc(pr.dstUser)}</b> · ${esc(pr.dstHost)} ✓ đã kiểm tra</div>
-  <div>Repo đích</div><div class="mono">${esc(pr.dstUrl)}</div><div>Nhánh đích</div><div><b>${esc(pr.dstBranch)}</b>${pr.newBranch ? ' (nhánh mới)' : ''}</div>
-  <div>Code lấy từ</div><div>nhánh <b>${esc(pr.srcBranch)}</b> @ ${esc(pr.sha.slice(0, 8))} (${esc(String(pr.srcDate).slice(0, 16))})</div>
-  <div>Đứng tên</div><div><b>${esc(pr.dstUser)} &lt;${esc(pr.dstEmail)}&gt;</b></div>
-  <div>Thay đổi</div><div><b>${esc(pr.stat || '—')}</b> (${pr.fileCount} file)</div></div>
-  ${pr.noChange ? '' : `<label>Nội dung commit (sửa được trước khi đẩy)</label><textarea id="c_msg" rows="3" spellcheck="false">${esc(pr.message)}</textarea>`}
-  ${pr.lfs ? '<div class="warnbox">Repo nguồn dùng Git LFS: chỉ chép file con trỏ LFS, file lớn sẽ không có trên repo đích.</div>' : ''}
-  <div class="mute small">Commit chỉ đứng tên nick đích, không mang lịch sử, nhánh, mã commit, tên hay email nick nguồn. Nội dung commit có dấu vết nguồn sẽ bị chặn. Toàn bộ file trên nhánh đích được thay bằng code nguồn. Không bao giờ ghi đè (force push).</div>
-  ${pr.files && pr.files.length ? `<div class="files mono">${pr.files.map(esc).join('<br>')}${pr.fileCount > pr.files.length ? '<br>…' : ''}</div>` : ''}
-  <div class="row" style="margin-top:14px"><span class="grow"></span><button id="c_cancel">Huỷ</button>${pr.noChange ? '' : '<button class="ok" id="c_push">Đẩy lên</button>'}</div>`);
-  $('c_cancel').onclick = async () => { closeModal(); await call('git:cancel', { pairId: pr.pairId }); if (panel === 'git') renderGit(); };
-  if (!pr.noChange) $('c_push').onclick = async () => {
-    const message = $('c_msg').value.trim();
-    if (!message) { toast('Nội dung commit không được để trống.', true); $('c_msg').focus(); return; }
-    closeModal(); await call('git:push', { pairId: pr.pairId, message }); if (panel === 'git') renderGit();
-  };
-}
-
-function showHistory(p) {
-  if (!p) return;
-  const h = p.history || [];
-  openModal(`<h3>Lịch sử đẩy: ${esc(p.name)}</h3><div class="mute small mono">${esc(p.dstUrl)}</div>
-  ${h.length ? `<div class="files" style="max-height:50vh">${h.map((x, i) => `<div class="pair"><div class="row"><b>${new Date(x.at).toLocaleString()}</b><span class="badge">${esc(x.branch)}</span><span class="mono small">${esc((x.commit || '').slice(0, 10))}</span><span class="grow"></span><button class="sm" data-hcopy="${i}">Copy nội dung</button></div><div style="white-space:pre-wrap">${esc(x.message)}</div><div class="small mute">${x.files || 0} file thay đổi</div></div>`).join('')}</div>` : '<div class="mute">Chưa đẩy lần nào (lịch sử có từ bản 2.8).</div>'}
-  <div class="row" style="margin-top:12px"><span class="grow"></span><button id="h_close">Đóng</button></div>`);
-  $('h_close').onclick = closeModal;
-  document.querySelectorAll('[data-hcopy]').forEach((b) => { b.onclick = () => { navigator.clipboard.writeText(h[+b.dataset.hcopy].message); toast('Đã copy nội dung commit'); }; });
-}
+// tên cũ (2.8): bảng xác nhận → nay là ngăn Đẩy
+function showConfirm(pr) { if (pr) { if (!drawerOpen('push') || drawerId !== pr.pairId) openDrawer('push', pr.pairId, `<div class="dt"><b>Đẩy</b></div>`, ''); fillPush(pr); } }
 
 // ------------------------------------------------------------------ translation popup
 function showTranslate(t) {
@@ -761,39 +888,54 @@ function showTranslate(t) {
   }
 }
 
-// ------------------------------------------------------------------ quản lý dự án (2.6.0; bảng kanban ở bước sau)
-const PJ_STATUS = { doing: 'Đang làm', waiting: 'Chờ', paused: 'Tạm dừng', done: 'Xong' };
-let pjFilter = 'open';
+// ------------------------------------------------------------------ Dự án: bảng kanban (3.0 bước 3)
+// Cột ↔ trạng thái đã lưu: Chưa làm = todo (+ paused cũ, hiện nhãn "Tạm dừng"), Đang làm = doing, Chờ duyệt = waiting (2.x gọi là "Chờ"), Xong = done.
+// Không đổi giá trị cũ nào trong dữ liệu; kéo thẻ sang cột nào thì ghi trạng thái chính của cột đó.
+const PJ_STATUS = { todo: 'Chưa làm', doing: 'Đang làm', waiting: 'Chờ duyệt', done: 'Xong', paused: 'Tạm dừng' };
+const PJ_COLS = [['todo', 'Chưa làm', ['todo', 'paused']], ['doing', 'Đang làm', ['doing']], ['waiting', 'Chờ duyệt', ['waiting']], ['done', 'Xong', ['done']]];
+function pjCol(status) { const c = PJ_COLS.find((x) => x[2].includes(status)); return c ? c[0] : 'doing'; }
+function pjColName(status) { return (PJ_COLS.find((x) => x[0] === pjCol(status)) || [])[1] || ''; }
+// số ngày từ hôm nay (giờ máy) tới hạn chót: 0 = hôm nay, âm = đã trễ
+function dueDays(due) {
+  const [y, m, d] = due.split('-').map(Number); const n = new Date();
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+}
 function dueState(due) {
   if (!due) return '';
-  const d = new Date(due + 'T23:59:59'); const days = Math.ceil((d - Date.now()) / 86400000);
+  const days = dueDays(due);
   return days < 0 ? 'late' : days <= 3 ? 'soon' : '';
 }
-function dueText(due) {
+function dueText(due, done) {
   if (!due) return '';
-  const days = Math.ceil((new Date(due + 'T23:59:59') - Date.now()) / 86400000);
+  const days = dueDays(due);
   const [y, m, d] = due.split('-'); const s = `${d}/${m}/${y}`;
-  return days < 0 ? `${s} · trễ ${-days} ngày` : days === 0 ? `${s} · hôm nay` : days <= 3 ? `${s} · còn ${days} ngày` : s;
+  if (done) return s;
+  return days < 0 ? `${s} · trễ` : days === 0 ? `${s} · hôm nay` : days <= 3 ? `${s} · còn ${days} ngày` : s;
+}
+function duePill(x) {
+  if (!x.due) return '';
+  const ds = x.status !== 'done' ? dueState(x.due) : '';
+  return `<span class="pill ${ds === 'late' ? 'bad' : ds === 'soon' ? 'warn' : x.status === 'done' ? 'ok' : ''}" title="Hạn chót">${GI.clock} ${esc(dueText(x.due, x.status === 'done'))}</span>`;
 }
 function miniAva(p) { return `<span title="${esc(p.name)}" style="background:${p.logo ? 'var(--panel)' : esc(p.color)}">${p.logo ? `<img class="logo" src="${esc(p.logo)}" alt="">` : esc(initials(p.name))}</span>`; }
+function pjById(id) { return (S.projects || []).find((x) => x.id === id); }
+let pjDrag = null;
 function renderProjects() {
-  const all = (S.projects || []).slice().sort((a, b) => (a.status === 'done') - (b.status === 'done') || (a.due || '9999').localeCompare(b.due || '9999') || b.updatedAt - a.updatedAt);
-  const list = all.filter((x) => pjFilter === 'all' || (pjFilter === 'open' ? x.status !== 'done' : x.status === 'done'));
-  const cards = list.map((x) => {
-    const ds = x.status !== 'done' ? dueState(x.due) : ''; const tasks = x.tasks || []; const done = tasks.filter((t) => t.done).length;
-    const profs = (x.profileIds || []).map(prof).filter(Boolean);
-    return `<div class="pj" data-id="${x.id}" tabindex="0" role="button" aria-label="${esc(x.name)}">
-      <div class="row"><h4 class="grow">${esc(x.name)}</h4><span class="pchip ${x.status}">${PJ_STATUS[x.status] || ''}</span></div>
-      <div class="mute small">${x.owner ? '👤 ' + esc(x.owner) + ' · ' : ''}${x.due ? `<span class="pchip ${ds === 'late' ? 'late' : ds === 'soon' ? 'waiting' : ''}">⏰ ${esc(dueText(x.due))}</span>` : 'Chưa đặt hạn'}</div>
-      <div class="pbar" title="${x.progress}%"><i style="width:${x.progress}%"></i></div>
-      <div class="row small mute"><span>${x.progress}%${tasks.length ? ` · ${done}/${tasks.length} việc` : ''}</span><span class="grow"></span><div class="pjAvas">${profs.map(miniAva).join('')}</div></div>
-    </div>`; }).join('');
-  $('pProj').innerHTML = `<div class="pjHead"><h1 class="grow">Dự án</h1>
-    ${seg('pj_filter', [['open', 'Đang theo dõi'], ['done', 'Đã xong'], ['all', 'Tất cả']], pjFilter)}
+  const all = (S.projects || []).slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || (b.updatedAt || 0) - (a.updatedAt || 0));
+  const card = (x) => {
+    const tasks = x.tasks || []; const done = tasks.filter((t) => t.done).length; const profs = (x.profileIds || []).map(prof).filter(Boolean);
+    return `<div class="kc" draggable="true" data-id="${x.id}" tabindex="0" role="button" aria-label="${esc(x.name)}">
+      <b>${esc(x.name)}</b>
+      <div class="row">${duePill(x)}${x.status === 'paused' ? '<span class="pill">Tạm dừng</span>' : ''}${x.owner ? `<span class="mute small">${esc(x.owner)}</span>` : ''}<span class="kava pjAvas">${profs.map(miniAva).join('')}</span></div>
+      <div class="pbar" title="${x.progress || 0}%"><i style="width:${x.progress || 0}%"></i></div>
+      ${tasks.length ? `<div class="mute small">${done}/${tasks.length} việc · ${x.progress || 0}%</div>` : ''}
+    </div>`;
+  };
+  $('pProj').innerHTML = `<div class="head"><h1>Dự án</h1><span class="sub">Kéo thẻ để đổi trạng thái · bấm thẻ để xem chi tiết</span><span class="grow"></span>
     <span class="mute small" id="pj_last">${S.projSync && S.projSync.lastSync ? 'Đồng bộ lúc ' + new Date(S.projSync.lastSync).toLocaleString('vi-VN') : S.projSync && S.projSync.url ? 'Chưa đồng bộ lần nào' : 'Chỉ lưu trên máy này'}</span>
     <button id="pj_sync" title="Kéo bản mới từ repo, gộp với máy này rồi đẩy lên">⟳ Đồng bộ</button><button class="ghost" id="pj_scfg" title="Cài đặt đồng bộ (repo + nick Git)" aria-label="Cài đặt đồng bộ">⚙</button>
     <button class="pri" id="pj_new">${GI.plus} Dự án</button></div>
-    ${cards ? `<div class="pjGrid">${cards}</div>` : `<div class="empty"><p class="mute">${all.length ? 'Không có dự án nào trong mục này.' : 'Chưa có dự án. Tạo dự án và gắn với hồ sơ để mở nhanh Slack / Trello / Discord / Git của dự án.'}</p></div>`}`;
+    <div class="kan">${PJ_COLS.map(([k, n]) => { const xs = all.filter((x) => pjCol(x.status) === k); return `<div class="kcol" data-col="${k}"><h4>${n}<span>${xs.length}</span></h4>${xs.map(card).join('') || '<div class="kempty">Kéo thẻ vào đây</div>'}</div>`; }).join('')}</div>`;
   $('pj_new').onclick = () => projectForm(null);
   $('pj_scfg').onclick = () => syncForm();
   $('pj_sync').onclick = async () => {
@@ -802,20 +944,68 @@ function renderProjects() {
     try { const r = await call('proj:sync'); toast(`Đã đồng bộ ${r.count} dự án${r.pushed ? ' (đã đẩy lên)' : ''} ✓`); await refresh(); }
     catch (_) { /* call() đã báo lỗi */ } finally { if ($('pj_sync')) { $('pj_sync').disabled = false; $('pj_sync').textContent = '⟳ Đồng bộ'; } }
   };
-  $('pj_filter').addEventListener('change', () => { pjFilter = segVal('pj_filter'); renderProjects(); });
-  document.querySelectorAll('#pProj .pj').forEach((c) => {
-    const open = () => projectForm((S.projects || []).find((x) => x.id === c.dataset.id));
-    c.onclick = open; c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+  $('pProj').querySelectorAll('.kc').forEach((c) => {
+    c.ondragstart = (e) => { pjDrag = c.dataset.id; try { e.dataTransfer.setData('text/plain', c.dataset.id); e.dataTransfer.effectAllowed = 'move'; } catch (_) { /* thẻ giả lập */ } c.classList.add('dragging'); };
+    c.ondragend = () => { c.classList.remove('dragging'); setTimeout(() => { pjDrag = null; }, 0); };
+    c.onclick = () => openProjDrawer(c.dataset.id);
+    c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProjDrawer(c.dataset.id); } };
+  });
+  $('pProj').querySelectorAll('.kcol').forEach((col) => {
+    col.ondragover = (e) => { e.preventDefault(); col.classList.add('drop'); };
+    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove('drop'); };
+    col.ondrop = (e) => {
+      e.preventDefault(); col.classList.remove('drop');
+      let id = ''; try { id = e.dataTransfer.getData('text/plain'); } catch (_) { /* */ }
+      moveProject(id || pjDrag, col.dataset.col);
+    };
   });
 }
+async function moveProject(id, colKey) {
+  const x = pjById(id); if (!x || pjCol(x.status) === colKey) return;
+  const r = await call('proj:patch', { id, status: colKey });
+  Object.assign(x, r); renderProjects(); renderRail();
+  toast(`"${x.name}" → ${pjColName(colKey)}`);
+  if (drawerOpen('proj') && drawerId === id) openProjDrawer(id);
+}
+
+// bấm thẻ → ngăn chi tiết bên phải: trạng thái, hạn chót, việc cần làm (tick lưu ngay), ghi chú, link, mở nhanh
+function openProjDrawer(id) {
+  const x = pjById(id); if (!x) return;
+  const linked = (x.profileIds || []).map(prof).filter(Boolean);
+  const tasks = x.tasks || [];
+  openDrawer('proj', id, `<div class="dt"><b>${esc(x.name)}</b><span class="mute small">${x.owner ? 'Phụ trách: ' + esc(x.owner) : 'Chưa có người phụ trách'}</span></div><span class="pill" id="pd_col">${esc(pjColName(x.status))}</span>`,
+    `<div class="row">${duePill(x) || '<span class="pill">Chưa đặt hạn</span>'}<span class="pill">${x.progress || 0}%</span>${linked.length ? `<span class="pjAvas">${linked.map(miniAva).join('')}</span>` : ''}</div>
+    <div class="pbar"><i style="width:${x.progress || 0}%"></i></div>
+    <div class="field"><label>Trạng thái</label>${seg('pd_status', PJ_COLS.map(([k, n]) => [k, n]), pjCol(x.status))}</div>
+    <div class="field"><label for="pd_due">Hạn chót</label><input type="date" id="pd_due" value="${esc(x.due || '')}" style="max-width:200px"></div>
+    <div><b>Việc cần làm</b> <span class="mute small">${tasks.filter((t) => t.done).length}/${tasks.length}</span>
+      <div class="tlist" id="pd_tasks">${tasks.map((t) => `<label class="titem ${t.done ? 'done' : ''}"><input type="checkbox" data-t="${esc(t.id)}" ${t.done ? 'checked' : ''}><span class="t">${esc(t.text)}</span></label>`).join('') || '<div class="mute small">Chưa có việc.</div>'}</div>
+      <input id="pd_newt" placeholder="Thêm việc rồi Enter" style="margin-top:6px"></div>
+    <div class="field"><label for="pd_note">Ghi chú</label><textarea id="pd_note" rows="4" placeholder="Ghi chú dự án…">${esc(x.note || '')}</textarea></div>
+    ${x.link ? `<div><b>Liên kết</b><div class="row" style="margin-top:6px"><button class="sm" id="pd_link" title="${esc(x.link)}">↗ ${esc(x.link.replace(/^https?:\/\//, '').slice(0, 48))}</button></div></div>` : ''}
+    ${linked.length ? `<div><b>Mở nhanh</b><div class="plinks">${linked.map((p) => ['slack', 'trello', 'git'].map((k) => `<button class="sm" data-go="${p.id}|${k}">${icon(k, 'xs')} ${SVC[k].n} · ${esc(p.name.length > 16 ? p.name.slice(0, 15) + '…' : p.name)}</button>`).join('')).join('')}</div></div>` : ''}
+    <div class="row" style="margin-top:4px"><span class="grow"></span><button id="pd_edit">Sửa đầy đủ…</button></div>`);
+  const patch = async (a) => { const r = await call('proj:patch', { id, ...a }); Object.assign(x, r); if (panel === 'projects') renderProjects(); renderRail(); return r; };
+  $('pd_status').addEventListener('change', async () => { const k = segVal('pd_status'); if (pjCol(x.status) === k) return; await patch({ status: k }); toast(`"${x.name}" → ${pjColName(k)}`); openProjDrawer(id); });
+  $('pd_due').onchange = async () => { await patch({ due: $('pd_due').value }); openProjDrawer(id); };
+  $('pd_tasks').addEventListener('change', async (e) => { const t = e.target.dataset.t; if (!t) return; await patch({ task: { id: t, done: e.target.checked } }); e.target.closest('.titem').classList.toggle('done', e.target.checked); });
+  $('pd_newt').onkeydown = async (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const v = $('pd_newt').value.trim(); if (!v) return; await patch({ addTask: v }); openProjDrawer(id); setTimeout(() => $('pd_newt') && $('pd_newt').focus(), 30); };
+  let noteT = null; const saveNote = () => { clearTimeout(noteT); if (($('pd_note') || {}).value !== undefined && $('pd_note').value !== (x.note || '')) patch({ note: $('pd_note').value }).catch(() => {}); };
+  $('pd_note').addEventListener('input', () => { clearTimeout(noteT); noteT = setTimeout(saveNote, 800); });
+  $('pd_note').addEventListener('blur', saveNote);
+  if ($('pd_link')) $('pd_link').onclick = () => mt.call('app:openExternal', { url: x.link });
+  $('db').querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { const [pid, k] = b.dataset.go.split('|'); closeDrawer(); cur.profileId = pid; selectTab(k); }; });
+  $('pd_edit').onclick = () => { saveNote(); projectForm(x); };
+}
+
 async function syncForm() {
   GS = await call('git:state');
   const c = S.projSync || {};
   const accs = GS.accounts.map((a) => `<option value="${a.id}" ${a.id === c.accId ? 'selected' : ''}>${esc(a.label)} (${esc(a.host)} / ${esc(a.user)})</option>`).join('');
   openModal(`<h3>Đồng bộ dự án giữa các máy</h3>
-  <div class="mute small">Dự án được lưu thành file <b>projects.json</b> trong một repo Git riêng (nên để <b>private</b>). Máy nào cùng trỏ vào repo này, bấm Đồng bộ là thấy giống nhau. Hai máy sửa cùng một dự án thì bản sửa sau cùng được giữ.</div>
+  <div class="mute small">Dự án được lưu thành file <b>projects.json</b> trong một repo Git riêng (nên để <b>private</b>). Máy nào cùng trỏ vào repo này, bấm Đồng bộ là thấy giống nhau. Hai máy sửa cùng một dự án thì bản sửa sau cùng được giữ. Đã cài thì mỗi lần sửa dự án (kéo thẻ, tick việc…) app tự đồng bộ.</div>
   <label>Nick Git dùng để đọc / ghi repo</label><select id="s_acc"><option value="">— chọn —</option>${accs}</select>
-  ${GS.accounts.length ? '' : '<div class="warnbox small">Chưa có nick Git nào. Vào Git của một hồ sơ để thêm nick (token hoặc SSH key) trước.</div>'}
+  ${GS.accounts.length ? '' : '<div class="warnbox small">Chưa có nick Git nào. Vào Cài đặt › Git để thêm nick (token hoặc SSH key) trước.</div>'}
   <label>Repo (tạo sẵn một repo trống, private)</label><input id="s_url" value="${esc(c.url || '')}" placeholder="https://github.com/ten/tom-projects">
   <label>Nhánh</label><input id="s_branch" value="${esc(c.branch || 'main')}">
   <div class="row" style="margin-top:16px"><span class="grow"></span><button id="s_cancel">Huỷ</button><button class="pri" id="s_save">Lưu & đồng bộ ngay</button></div>`);
@@ -827,38 +1017,37 @@ async function syncForm() {
   };
 }
 function projectForm(x) {
-  x = x || { status: 'doing', progress: 0, profileIds: cur.profileId ? [cur.profileId] : [], tasks: [] };
+  x = x || { status: 'todo', progress: 0, profileIds: cur.profileId ? [cur.profileId] : [], tasks: [] };
   let tasks = (x.tasks || []).map((t) => ({ ...t }));
   const tHtml = () => tasks.map((t, i) => `<div class="titem ${t.done ? 'done' : ''}"><input type="checkbox" data-i="${i}" ${t.done ? 'checked' : ''}><span class="t">${esc(t.text)}</span><button class="sm ghost" data-del="${i}" title="Xoá việc">✕</button></div>`).join('');
-  const linked = (x.profileIds || []).map(prof).filter(Boolean);
+  const statusOpts = Object.entries(PJ_STATUS).filter(([k]) => k !== 'paused' || x.status === 'paused');
   openModal(`<h3>${x.id ? 'Sửa dự án' : 'Dự án mới'}</h3>
   <label>Tên dự án</label><input id="j_name" value="${esc(x.name || '')}" placeholder="Ride a Pet · bản 1.2">
-  <label>Trạng thái</label>${seg('j_status', Object.entries(PJ_STATUS), x.status)}
+  <label>Trạng thái</label>${seg('j_status', statusOpts, x.status)}
   <div class="row" style="gap:10px"><div class="grow"><label>Hạn chót</label><input type="date" id="j_due" value="${esc(x.due || '')}"></div>
   <div class="grow"><label>Người phụ trách</label><input id="j_owner" value="${esc(x.owner || '')}" placeholder="Tên"></div></div>
   <label>Tiến độ: <b id="j_pv">${x.progress || 0}%</b></label><input type="range" id="j_prog" min="0" max="100" step="5" value="${x.progress || 0}">
   <label>Gắn với hồ sơ</label><div class="pchk">${S.profiles.map((p) => `<label><input type="checkbox" class="j_prof" value="${p.id}" ${(x.profileIds || []).includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('') || '<span class="mute small">Chưa có hồ sơ nào.</span>'}</div>
-  ${linked.length ? `<label>Mở nhanh</label><div class="plinks">${linked.map((p) => ['slack', 'trello', 'discord', 'git'].map((k) => `<button class="sm" data-go="${p.id}|${k}">${esc(p.name)} · ${SVC[k].n}</button>`).join('')).join('')}</div>` : ''}
   <label>Link tài liệu (tuỳ chọn)</label><input id="j_link" value="${esc(x.link || '')}" placeholder="https://… (GDD, sheet, board)">
   <label>Việc cần làm</label><div class="tlist" id="j_tasks">${tHtml()}</div>
   <div class="row" style="margin-top:6px"><input id="j_newt" placeholder="Thêm việc rồi Enter" style="flex:1;width:auto"><button id="j_addt">Thêm</button></div>
   <label>Ghi chú</label><textarea id="j_note" rows="3">${esc(x.note || '')}</textarea>
-  <div class="row" style="margin-top:16px">${x.id ? '<button class="err" id="j_del">Xoá dự án</button>' : ''}${x.link ? '<button class="ghost" id="j_open">Mở link ↗</button>' : ''}<span class="grow"></span><button id="j_cancel">Huỷ</button><button class="pri" id="j_save">Lưu</button></div>`);
+  <div class="row" style="margin-top:16px">${x.id ? '<button class="err" id="j_del">Xoá dự án</button>' : ''}<span class="grow"></span><button id="j_cancel">Huỷ</button><button class="pri" id="j_save">Lưu</button></div>`);
   const redrawTasks = () => { $('j_tasks').innerHTML = tHtml(); };
   $('j_tasks').addEventListener('change', (e) => { const i = e.target.dataset.i; if (i != null) { tasks[i].done = e.target.checked; redrawTasks(); } });
   $('j_tasks').addEventListener('click', (e) => { const i = e.target.dataset.del; if (i != null) { tasks.splice(+i, 1); redrawTasks(); } });
   const addT = () => { const v = $('j_newt').value.trim(); if (!v) return; tasks.push({ text: v, done: false }); $('j_newt').value = ''; redrawTasks(); $('j_newt').focus(); };
   $('j_addt').onclick = addT; $('j_newt').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); addT(); } };
   $('j_prog').oninput = () => { $('j_pv').textContent = $('j_prog').value + '%'; };
-  document.querySelectorAll('#modalBox [data-go]').forEach((b) => { b.onclick = async () => { const [pid, k] = b.dataset.go.split('|'); await closeModal(); cur.profileId = pid; selectTab(k); }; });
-  if ($('j_open')) $('j_open').onclick = () => mt.call('app:openExternal', { url: x.link });
   $('j_cancel').onclick = closeModal;
   $('j_save').onclick = async () => {
-    await call('proj:save', { id: x.id, name: $('j_name').value, status: segVal('j_status'), due: $('j_due').value, owner: $('j_owner').value, progress: +$('j_prog').value,
+    const st = segVal('j_status');
+    const r = await call('proj:save', { id: x.id, name: $('j_name').value, status: st, due: $('j_due').value, owner: $('j_owner').value, progress: st === 'done' ? 100 : +$('j_prog').value,
       profileIds: [...document.querySelectorAll('.j_prof:checked')].map((c) => c.value), link: $('j_link').value, note: $('j_note').value, tasks });
     closeModal(); await refresh(); toast('Đã lưu dự án');
+    if (drawerOpen('proj') && drawerId === r.id) openProjDrawer(r.id);
   };
-  if (x.id) $('j_del').onclick = async () => { if (!confirm(`Xoá dự án "${x.name}"?`)) return; await call('proj:delete', { id: x.id }); closeModal(); await refresh(); };
+  if (x.id) $('j_del').onclick = async () => { if (!confirm(`Xoá dự án "${x.name}"?`)) return; await call('proj:delete', { id: x.id }); closeModal(); if (drawerOpen('proj') && drawerId === x.id) closeDrawer(); await refresh(); };
 }
 
 // ------------------------------------------------------------------ hộp lệnh Ctrl/Cmd+K
@@ -884,8 +1073,8 @@ function palItems() {
   S.profiles.forEach((p) => PROFILE_SVCS.filter((k) => hasSvc(p, k)).forEach((k) => items.push({ l: `${SVC[k].n} · ${p.name}`, k: 'Mở', ic: k, a: () => go(k, p.id) })));
   S.profiles.forEach((p, i) => items.push({ l: `Hồ sơ · ${p.name}`, k: i < 9 ? `${MOD} ${i + 1}` : 'Đổi', ic: null, p, a: () => selectProfile(p.id) }));
   if (p0) items.push({ l: `Tab mới · Trình duyệt · ${p0.name}`, k: `${MOD} T`, ic: 'browser', a: () => { go('browser', p0.id); newTab(); } });
-  (S.projects || []).forEach((x) => items.push({ l: 'Dự án · ' + x.name, k: PJ_STATUS[x.status] || '', ic: 'projects', a: () => { go('projects'); projectForm(x); } }));
-  ((GS && GS.pairs) || []).forEach((x) => { const p = prof(x.profileId); if (p) items.push({ l: `Đẩy Git · ${x.name}`, k: p.name, ic: 'git', a: () => { cur.profileId = p.id; selectTab('git'); runGit(x.id, 'prepare').catch(() => {}); toast(`Đang pull ${x.name}… xong sẽ hiện bảng xác nhận đẩy`); } }); });
+  (S.projects || []).forEach((x) => items.push({ l: 'Dự án · ' + x.name, k: pjColName(x.status), ic: 'projects', a: () => { go('projects'); openProjDrawer(x.id); } }));
+  ((GS && GS.pairs) || []).forEach((x) => { const p = prof(x.profileId); if (p) items.push({ l: `Đẩy Git · ${x.name}`, k: p.name, ic: 'git', a: () => { cur.profileId = p.id; selectTab('git'); openPush(x.id); } }); });
   items.push({ l: 'Hộp thư chung', k: 'Đi tới', ic: 'inbox', a: () => go('inbox') });
   items.push({ l: 'Dự án', k: 'Đi tới', ic: 'projects', a: () => go('projects') });
   SET_TABS.forEach(([t, n]) => items.push({ l: `Cài đặt › ${n}`, k: 'Đi tới', ic: 'settings', a: () => { panel = 'settings'; setTab = t; editId = null; render(); } }));
@@ -948,6 +1137,13 @@ mt.on('ui:viewState', (v) => {
   if (v.profileId === cur.profileId && panel === 'web' && slotNow(prof(cur.profileId)) === v.slot) showViewState();
 });
 mt.on('git:task', (t) => { logId = t.id; const st = $('g_state'); if (st) { st.className = 'badge'; st.textContent = 'đang chạy…'; } });
+mt.on('git:status', () => { if (panel === 'git') renderGit(); });
+mt.on('proj:synced', async (r) => {
+  if (!r.ok) { toast('Đồng bộ dự án lỗi: ' + r.error, true); return; }
+  const was = JSON.stringify(S.projects); await refresh().catch(() => {});
+  if (panel === 'projects' && was !== JSON.stringify(S.projects)) toast(`Đã đồng bộ ${r.count} dự án ✓`);
+  if (drawerOpen('proj') && pjById(drawerId) && !(document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName))) openProjDrawer(drawerId);
+});
 mt.on('git:line', addLine);
 mt.on('ui:translate', showTranslate);
 mt.on('ui:update', (u) => {
@@ -963,10 +1159,8 @@ mt.on('ui:update', (u) => {
   updDot();
 });
 mt.on('git:done', async (d) => {
-  if (panel === 'git') await renderGit();
-  if (d.kind === 'prepare' && d.ok && d.prepared) showConfirm(d.prepared);
-  if (d.kind === 'push' && d.ok) toast('Đã đẩy lên repo đích ✓');
-  if (!d.ok) toast('Việc Git bị lỗi, xem Nhật ký', true);
+  if (panel === 'git') await renderGit().catch(() => {});
+  gitDone(d);
 });
 
 // ------------------------------------------------------------------ wiring
@@ -977,6 +1171,7 @@ $('themeBtn').onclick = () => toggleTheme();
 $('extBtn').onclick = () => mt.call('app:nav', { profileId: cur.profileId, kind: cur.tab, action: 'external' });
 $('emptyAdd').onclick = () => profileForm(null);
 $('scrim').addEventListener('mousedown', () => closeAll());
+$('dscrim').addEventListener('mousedown', () => closeDrawer());
 $('modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') closeModal(); });
 if (IS_MAC) $('palKey').textContent = '⌘';
 document.addEventListener('keydown', (e) => {
@@ -984,6 +1179,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!$('palette').classList.contains('hidden') || !$('acctPop').classList.contains('hidden') || document.querySelector('.tabMenu')) { closeAll(); return; }
     if (!$('modal').classList.contains('hidden')) { closeModal(); return; }
+    if (!$('drawer').classList.contains('hidden')) { closeDrawer(); return; }
   }
   if (!S || !mod || e.altKey) return;
   if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('palette').classList.contains('hidden')) openPal(); else closePal(); return; }

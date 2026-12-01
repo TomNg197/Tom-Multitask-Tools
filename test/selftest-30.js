@@ -252,7 +252,7 @@ module.exports = async function selftest30(ctx) {
     // ---- Cài đặt chia mục
     await ui("panel='settings'; setTab='prof'; editId=null; render()"); await wait(500);
     const nav = await ui("[...document.querySelectorAll('.setnav button')].map(b => b.textContent).join(',')");
-    chk('settings sections', nav === 'Hồ sơ,Thông báo,Hiệu năng,Giao diện,Phím tắt,Cập nhật', nav);
+    chk('settings sections', nav === 'Hồ sơ,Git,Thông báo,Hiệu năng,Giao diện,Phím tắt,Cập nhật', nav);
     chk('no web view while in settings', !shownView());
     await shot('08_settings_profiles');
     await ui(`profileForm(prof(${JSON.stringify(p2.id)}))`); await wait(700);

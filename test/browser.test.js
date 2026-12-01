@@ -51,7 +51,7 @@ t('store migration 2.8 -> 3.0 keeps every field, adds browser tabs + schema 3', 
   const s = new Store(dir, null); s.save();
   const c = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
   assert.strictEqual(c.schema, 3); assert.strictEqual(c.version, 2); assert.strictEqual(c.custom, 42);
-  assert.deepStrictEqual(c.profiles[0], old.profiles[0]);
+  const { gitPush, ...prof0 } = c.profiles[0]; assert.deepStrictEqual(prof0, old.profiles[0]); assert.strictEqual(gitPush, 'd');   // 3.0 bước 3: chỉ THÊM nick đẩy
   assert.deepStrictEqual(c.pairs, old.pairs); assert.deepStrictEqual(c.gitAccounts, old.gitAccounts); assert.deepStrictEqual(c.projects, old.projects);
   assert.strictEqual(c.settings.sleepMin, 5); assert.strictEqual(c.settings.theme || '', '');
   assert.deepStrictEqual(c.browser.abc123.tabs.map((x) => x.kind), ['drive', 'gmail']);

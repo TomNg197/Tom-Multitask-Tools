@@ -11,6 +11,7 @@ const B = require('./lib/browser');
 const { translate } = require('./lib/translate');
 const U = require('./lib/updater');
 const PS = require('./lib/projsync');
+const GA = require('./lib/gitacc');
 
 // 3.0 layout (must match ui/style.css): service rail on the left, title bar on top, then the service bar (+ tab strip for the browser)
 const RAIL = 76;
@@ -789,6 +790,43 @@ function publicState() {
   };
 }
 
+// ---- dự án: đồng bộ qua repo Git (2.6.0). 3.0 bước 3: sửa dự án (kéo thẻ, tick việc…) tự đồng bộ sau 1,5 giây nếu đã cài repo
+const PROJ_STATUS = ['todo', 'doing', 'waiting', 'done', 'paused'];   // 'todo' mới ở 3.0 (cột Chưa làm); 'waiting' = Chờ duyệt
+const projSyncState = { running: false, again: false, error: '', at: 0 };
+let projSyncTimer = null;
+async function runProjSync() {
+  const c = store.cfg.projSync || {};
+  const acc = store.cfg.gitAccounts.find((x) => x.id === c.accId);
+  if (!acc || !c.url) throw new Error('Chưa cài đặt đồng bộ: bấm ⚙ cạnh nút Đồng bộ để chọn repo + nick Git.');
+  if (projSyncState.running) { projSyncState.again = true; return { count: store.cfg.projects.length, pushed: false, queued: true }; }
+  projSyncState.running = true;
+  try {
+    // gửi bản chụp: sửa dự án trong lúc đang đồng bộ (kéo thẻ liên tục) không bị kết quả đồng bộ ghi đè mất
+    const startedAt = Date.now();
+    const snap = JSON.parse(JSON.stringify({ projects: store.cfg.projects, tombstones: store.cfg.projTomb }));
+    const r = await PS.sync({ acc, token: store.getToken(acc.id), url: c.url, branch: c.branch, workDir: path.join(app.getPath('userData'), 'proj-sync'), device: require('os').hostname() }, snap);
+    const fin = PS.merge({ projects: r.projects, tombstones: r.tombstones }, { projects: store.cfg.projects, tombstones: store.cfg.projTomb });
+    if (store.cfg.projects.some((x) => (x.updatedAt || 0) >= startedAt) || Object.values(store.cfg.projTomb).some((t) => t >= startedAt)) projSyncState.again = true;
+    store.cfg.projects = fin.projects; store.cfg.projTomb = fin.tombstones; store.cfg.projSync = { ...c, lastSync: Date.now() }; store.save();
+    Object.assign(projSyncState, { error: '', at: Date.now() });
+    return { count: r.projects.length, pushed: r.pushed, lastSync: store.cfg.projSync.lastSync };
+  } catch (e) {
+    projSyncState.error = e.message || String(e); throw e;
+  } finally {
+    projSyncState.running = false;
+    if (projSyncState.again) { projSyncState.again = false; projSyncSoon(); }
+  }
+}
+function projSyncSoon() {
+  const c = store.cfg.projSync || {};
+  if (!c.url || !c.accId) return;   // chưa cài đồng bộ: chỉ lưu trên máy
+  clearTimeout(projSyncTimer);
+  projSyncTimer = setTimeout(() => {
+    runProjSync().then((r) => { if (!r.queued) sendUI('proj:synced', { ok: true, ...r }); })
+      .catch((e) => sendUI('proj:synced', { ok: false, error: e.message || String(e) }));
+  }, Number(process.env.METATOOLS_PROJSYNC_MS) || 1500);
+}
+
 const handlers = {
   'app:state': () => publicState(),
   'app:show': (a) => {
@@ -892,22 +930,40 @@ const handlers = {
     const d = a || {};
     const name = String(d.name || '').trim();
     if (!name) throw new Error('Đặt tên cho dự án.');
-    const STATUS = ['doing', 'waiting', 'done', 'paused'];
+    const STATUS = PROJ_STATUS;
     const due = String(d.due || '').trim();
     if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error('Hạn chót dạng năm-tháng-ngày.');
     const ids = new Set(store.cfg.profiles.map((p) => p.id));
     const tasks = (Array.isArray(d.tasks) ? d.tasks : []).filter((t) => t && String(t.text || '').trim()).slice(0, 200)
       .map((t) => ({ id: t.id || Store.id(), text: String(t.text).trim().slice(0, 300), done: !!t.done }));
     const vals = {
-      name: name.slice(0, 120), status: STATUS.includes(d.status) ? d.status : 'doing', due, owner: String(d.owner || '').trim().slice(0, 80),
+      name: name.slice(0, 120), status: STATUS.includes(d.status) ? d.status : (d.id ? 'doing' : 'todo'), due, owner: String(d.owner || '').trim().slice(0, 80),
       progress: Math.max(0, Math.min(100, Math.round(Number(d.progress) || 0))), note: String(d.note || '').slice(0, 4000),
       link: String(d.link || '').trim().slice(0, 500), profileIds: (Array.isArray(d.profileIds) ? d.profileIds : []).filter((x) => ids.has(x)), tasks, updatedAt: Date.now(),
     };
     let pr = d.id && store.cfg.projects.find((x) => x.id === d.id);
     if (pr) Object.assign(pr, vals); else { pr = { id: Store.id(), ...vals, createdAt: Date.now() }; store.cfg.projects.push(pr); }
-    store.save(); return pr;
+    store.save(); projSyncSoon(); return pr;
   },
-  'proj:delete': (a) => { const n = store.cfg.projects.length; store.cfg.projects = store.cfg.projects.filter((x) => x.id !== (a && a.id)); if (a && a.id) store.cfg.projTomb[a.id] = Date.now(); store.save(); return n !== store.cfg.projects.length; },
+  // 3.0 bước 3: sửa nhanh một phần dự án (kéo thẻ sang cột khác, tick việc, ghi chú, hạn chót trong ngăn chi tiết)
+  'proj:patch': (a) => {
+    const pr = store.cfg.projects.find((x) => x.id === (a && a.id)); if (!pr) throw new Error('Không có dự án này (có thể máy khác vừa xoá, bấm Đồng bộ).');
+    if (a.status !== undefined) {
+      if (!PROJ_STATUS.includes(a.status)) throw new Error('Trạng thái không hợp lệ.');
+      pr.status = a.status; if (a.status === 'done') pr.progress = 100;
+    }
+    if (a.progress !== undefined) pr.progress = Math.max(0, Math.min(100, Math.round(Number(a.progress) || 0)));
+    if (a.due !== undefined) { const due = String(a.due || '').trim(); if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error('Hạn chót dạng năm-tháng-ngày.'); pr.due = due; }
+    if (a.note !== undefined) pr.note = String(a.note || '').slice(0, 4000);
+    if (a.task) {
+      const t = (pr.tasks || []).find((x) => x.id === a.task.id); if (!t) throw new Error('Không có việc này.');
+      t.done = !!a.task.done;
+    }
+    if (a.addTask) { const text = String(a.addTask).trim().slice(0, 300); if (text) pr.tasks = [...(pr.tasks || []), { id: Store.id(), text, done: false }].slice(0, 200); }
+    pr.updatedAt = Date.now();
+    store.save(); projSyncSoon(); return pr;
+  },
+  'proj:delete': (a) => { const n = store.cfg.projects.length; store.cfg.projects = store.cfg.projects.filter((x) => x.id !== (a && a.id)); if (a && a.id) store.cfg.projTomb[a.id] = Date.now(); store.save(); projSyncSoon(); return n !== store.cfg.projects.length; },
   'proj:syncCfg': (a) => {
     const acc = store.cfg.gitAccounts.find((x) => x.id === (a && a.accId));
     if (!acc) throw new Error('Chọn nick Git dùng để đồng bộ (tạo nick ở tab Git nếu chưa có).');
@@ -915,15 +971,8 @@ const handlers = {
     if (!/^[\w./-]+$/.test(branch)) throw new Error('Tên nhánh không hợp lệ.');
     store.cfg.projSync = { ...store.cfg.projSync, accId: acc.id, url, branch }; store.save(); return store.cfg.projSync;
   },
-  'proj:sync': async () => {
-    const c = store.cfg.projSync || {};
-    const acc = store.cfg.gitAccounts.find((x) => x.id === c.accId);
-    if (!acc || !c.url) throw new Error('Chưa cài đặt đồng bộ: bấm ⚙ cạnh nút Đồng bộ để chọn repo + nick Git.');
-    const r = await PS.sync({ acc, token: store.getToken(acc.id), url: c.url, branch: c.branch, workDir: path.join(app.getPath('userData'), 'proj-sync'), device: require('os').hostname() },
-      { projects: store.cfg.projects, tombstones: store.cfg.projTomb });
-    store.cfg.projects = r.projects; store.cfg.projTomb = r.tombstones; store.cfg.projSync = { ...c, lastSync: Date.now() }; store.save();
-    return { count: r.projects.length, pushed: r.pushed, lastSync: store.cfg.projSync.lastSync };
-  },
+  'proj:sync': async () => runProjSync(),
+  'proj:syncState': () => ({ ...projSyncState }),
   'app:nav': (a) => {
     const p = profile(a.profileId); if (!p) return false;
     let kind = a.kind; if (kind === 'google' || kind === 'web') kind = 'browser';
@@ -1065,8 +1114,39 @@ const handlers = {
   'git:state': async () => ({
     gitVersion: await G.gitVersion(),
     accounts: store.cfg.gitAccounts.map((a) => ({ ...a, hasToken: store.hasToken(a.id), pub: a.auth === 'ssh' && a.keyPath ? G.readPub(a.keyPath) : '', status: gitStatus[a.id] || null })),
-    pairs: store.cfg.pairs, profilePairs: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, p.gitPair || null])), prepared, task: task && { id: task.id, title: task.title, done: task.done, ok: task.ok, count: task.lines.length },
+    pairs: store.cfg.pairs, profilePairs: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, p.gitPair || null])), prepared, task: task && { id: task.id, title: task.title, done: task.done, ok: task.ok, count: task.lines.length, pairId: task.pairId, kind: task.kind, last: task.lines[task.lines.length - 1] || null },
+    // 3.0 bước 3: một nick kéo chung + mỗi hồ sơ một nick đẩy
+    pullAcc: store.cfg.settings.gitPullAcc || null, profilePush: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, p.gitPush || null])),
+    legacyPull: (store.cfg.settings.legacyPullAccs || []).map((x) => ({ ...x, profileName: (profile(x.profileId) || {}).name || x.profileName })), legacySeen: !!store.cfg.settings.legacyPullSeen,
+    resolved: Object.fromEntries(store.cfg.pairs.map((x) => { const r = GA.resolve(store.cfg, x); return [x.id, { src: r.srcId, dst: r.dstId, error: r.error }]; })),
   }),
+  'git:setPull': (a) => {
+    const acc = a.accId ? store.cfg.gitAccounts.find((x) => x.id === a.accId) : null;
+    if (a.accId && !acc) throw new Error('Không có nick này.');
+    const clash = acc && store.cfg.profiles.filter((p) => p.gitPush === acc.id).map((p) => p.name);
+    if (clash && clash.length) throw new Error(`Nick này đang là nick đẩy của hồ sơ ${clash.join(', ')}. Nick kéo phải khác nick đẩy.`);
+    store.cfg.settings.gitPullAcc = acc ? acc.id : null;
+    store.cfg.pairs.forEach((x) => { if (acc) x.srcAcc = acc.id; delete prepared[x.id]; });   // trường cũ: 2.8 vẫn đọc được
+    store.save(); return store.cfg.settings.gitPullAcc;
+  },
+  'git:setPush': (a) => {
+    const p = profile(a.profileId); if (!p) throw new Error('Không có hồ sơ này.');
+    const acc = a.accId ? store.cfg.gitAccounts.find((x) => x.id === a.accId) : null;
+    if (a.accId && !acc) throw new Error('Không có nick này.');
+    if (acc && acc.id === store.cfg.settings.gitPullAcc) throw new Error('Đây là nick kéo chung. Nick đẩy của hồ sơ phải là nick khác.');
+    p.gitPush = acc ? acc.id : null;
+    if (acc) p.gitPair = { ...(p.gitPair || {}), srcAcc: store.cfg.settings.gitPullAcc || (p.gitPair || {}).srcAcc, dstAcc: acc.id };   // trường cũ cho 2.8
+    let moved = 0;
+    store.cfg.pairs.forEach((x) => { if (x.profileId === p.id) { if (acc && x.dstAcc !== acc.id) { x.dstAcc = acc.id; moved++; } delete prepared[x.id]; } });
+    store.save(); return { gitPush: p.gitPush, moved };
+  },
+  'git:legacySeen': () => { store.cfg.settings.legacyPullSeen = true; store.save(); return true; },
+  // kiểm dấu vết nguồn trong nội dung commit (ô soạn ở ngăn Đẩy, kiểm khi gõ)
+  'git:trace': (a) => {
+    const pair = store.cfg.pairs.find((x) => x.id === a.pairId); if (!pair) return { hits: [] };
+    const r = GA.resolve(store.cfg, pair); const pr = prepared[pair.id];
+    return { hits: G.traceInMessage(String(a.message || ''), r.src, pair.srcUrl, pr && pr.sha) };
+  },
   'git:saveAccount': async (a) => {
     const d = a || {};
     const label = String(d.label || '').trim(); const host = String(d.host || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -1096,9 +1176,8 @@ const handlers = {
     return r.filePaths[0];
   },
   'git:deleteAccount': (a) => {
-    const used = store.cfg.pairs.filter((p) => p.srcAcc === a.id || p.dstAcc === a.id).map((p) => p.name);
-    store.cfg.profiles.forEach((p) => { if (p.gitPair && (p.gitPair.srcAcc === a.id || p.gitPair.dstAcc === a.id)) used.push(`cặp nick của hồ sơ ${p.name}`); });
-    if (used.length) throw new Error('Nick đang dùng trong cặp: ' + used.join(', ') + '. Xoá hoặc đổi cặp trước.');
+    const used = GA.usage(store.cfg, a.id);
+    if (used.length) throw new Error('Nick đang được dùng làm ' + used.join(', ') + '. Đổi sang nick khác trước khi xoá.');
     const acc = store.cfg.gitAccounts.find((x) => x.id === a.id);
     store.cfg.gitAccounts = store.cfg.gitAccounts.filter((x) => x.id !== a.id);
     store.setToken(a.id, null);
@@ -1122,10 +1201,10 @@ const handlers = {
     const d = a || {};
     const name = String(d.name || '').trim();
     if (!name) throw new Error('Đặt tên cho dự án.');
-    const owner = profile(d.profileId); const gp = (owner && owner.gitPair) || {};
-    const src = store.cfg.gitAccounts.find((x) => x.id === (d.srcAcc || gp.srcAcc)); const dst = store.cfg.gitAccounts.find((x) => x.id === (d.dstAcc || gp.dstAcc));
-    if (!src || !dst) throw new Error('Hồ sơ chưa có cặp nick (nguồn → đích). Chọn cặp nick ở đầu tab Git trước.');
-    if (src.id === dst.id) throw new Error('Nick nguồn và nick đích phải khác nhau.');
+    // 3.0 bước 3: kéo bằng nick chung, đẩy bằng nick của hồ sơ (srcAcc/dstAcc gửi lên bị bỏ qua, chỉ ghi lại cho 2.8)
+    const r = GA.resolve(store.cfg, { profileId: d.profileId });
+    if (r.error) throw new Error(r.error);
+    const { src, dst } = r;
     const srcUrl = G.normUrl(d.srcUrl, src); const dstUrl = G.normUrl(d.dstUrl, dst);
     if (!['newest', 'fixed', 'pattern'].includes(d.srcMode)) d.srcMode = 'newest';
     if (!['same', 'fixed', 'prefix'].includes(d.dstMode)) d.dstMode = 'same';
@@ -1144,12 +1223,13 @@ const handlers = {
     return p;
   },
   // 2.8: one nick pair per profile (source -> target); every project of the profile uses it
+  // 3.0: lệnh cũ (test 2.8) = đặt nick kéo chung + nick đẩy của hồ sơ
   'git:saveProfilePair': (a) => {
     const p = profile(a.profileId); if (!p) throw new Error('Không có hồ sơ này.');
     const src = store.cfg.gitAccounts.find((x) => x.id === a.srcAcc); const dst = store.cfg.gitAccounts.find((x) => x.id === a.dstAcc);
     if (!src || !dst) throw new Error('Chọn đủ nick nguồn và nick đích.');
     if (src.id === dst.id) throw new Error('Nick nguồn và nick đích phải khác nhau.');
-    p.gitPair = { srcAcc: src.id, dstAcc: dst.id };
+    p.gitPair = { srcAcc: src.id, dstAcc: dst.id }; p.gitPush = dst.id; store.cfg.settings.gitPullAcc = src.id;
     let moved = 0;
     store.cfg.pairs.forEach((x) => { if (x.profileId === p.id && (x.srcAcc !== src.id || x.dstAcc !== dst.id)) { x.srcAcc = src.id; x.dstAcc = dst.id; delete prepared[x.id]; moved++; } });
     store.save();
@@ -1157,10 +1237,12 @@ const handlers = {
   },
   'git:deletePair': (a) => { store.cfg.pairs = store.cfg.pairs.filter((x) => x.id !== a.id); delete prepared[a.id]; store.save(); return true; },
   'git:run': (a) => startGitTask(a.pairId, a.kind),
+  // ⟳ Kéo mới tất cả: kiểm trạng thái lần lượt mọi dự án Git của hồ sơ (một việc Git, chạy tuần tự)
+  'git:statusAll': (a) => startGitTask(null, 'statusAll', { profileId: a.profileId }),
   'git:push': (a) => startGitTask(a.pairId, 'push', { message: a.message }),
   'git:cancel': (a) => { delete prepared[a.pairId]; return true; },
   'git:clearLog': () => { logHistory.length = 0; return true; },
-  'git:log': (a) => (a.all ? { lines: logHistory.slice(), done: !task || task.done } : task ? { id: task.id, lines: task.lines.slice(a.since || 0), count: task.lines.length, done: task.done, ok: task.ok } : { lines: [], count: 0, done: true }),
+  'git:log': (a) => (a.all ? { lines: logHistory.slice(), done: !task || task.done } : task ? { id: task.id, lines: task.lines.slice(a.since || 0), count: task.lines.length, done: task.done, ok: task.ok, error: task.error } : { lines: [], count: 0, done: true }),
 };
 
 for (const [ch, fn] of Object.entries(handlers)) {
@@ -1193,9 +1275,9 @@ ipcMain.handle('pop:call', async (e, msg) => {
 });
 
 function gitCtx(pair) {
-  const src = store.cfg.gitAccounts.find((x) => x.id === pair.srcAcc);
-  const dst = store.cfg.gitAccounts.find((x) => x.id === pair.dstAcc);
-  if (!src || !dst) throw new Error('Cặp này thiếu nick (nick đã bị xoá?).');
+  const r = GA.resolve(store.cfg, pair);
+  if (r.error) throw new Error(r.error);
+  const { src, dst } = r;
   return {
     src, dst, srcToken: store.getToken(src.id), dstToken: store.getToken(dst.id),
     workDir: path.join(app.getPath('userData'), 'git-work', pair.id),
@@ -1205,26 +1287,54 @@ function gitCtx(pair) {
 
 function startGitTask(pairId, kind, opts) {
   if (task && !task.done) throw new Error('Đang có việc Git khác chạy, chờ xong rồi bấm lại.');
-  const pair = store.cfg.pairs.find((x) => x.id === pairId); if (!pair) throw new Error('Không có cặp này.');
-  const title = { pull: 'Pull', prepare: 'Chuẩn bị push', push: 'Push' }[kind] + `: ${pair.name}`;
-  task = { id: Date.now(), title, lines: [], done: false, ok: false };
+  let list;
+  if (kind === 'statusAll') {
+    list = store.cfg.pairs.filter((x) => x.profileId === (opts && opts.profileId));
+    if (!list.length) throw new Error('Hồ sơ này chưa có dự án Git.');
+  } else {
+    const pair = store.cfg.pairs.find((x) => x.id === pairId); if (!pair) throw new Error('Không có dự án Git này.');
+    list = [pair];
+  }
+  const pair = list[0];
+  const title = kind === 'statusAll' ? `Kéo mới ${list.length} dự án` : { pull: 'Kéo', status: 'Kéo', prepare: 'Chuẩn bị đẩy', push: 'Đẩy' }[kind] + `: ${pair.name}`;
+  task = { id: Date.now(), title, lines: [], done: false, ok: false, pairId: kind === 'statusAll' ? null : pair.id, kind, error: '' };
   pushLog({ t: '', m: `── ${title} ──`, k: 'head' });
+  sendUI('git:task', { id: task.id, pairId: task.pairId, kind });
+  const checkOne = async (x) => {
+    try {
+      const st = await G.status(x, gitCtx(x), { pushedSha: x.last && x.last.pushedSha, history: x.history });
+      x.last = { ...(x.last || {}), branch: st.srcBranch, sha: st.sha, pulledAt: Date.now(), status: { state: st.state, ahead: st.ahead, dstBranch: st.dstBranch, at: st.at } };
+      return true;
+    } catch (e) {
+      x.last = { ...(x.last || {}), status: { state: 'error', error: G.friendly(e.message || String(e)), at: Date.now() } };
+      if (kind !== 'statusAll') throw e;
+      task.lines.push({ t: new Date().toLocaleTimeString(), m: `${x.name}: ${G.friendly(e.message)}`, k: 'err' }); pushLog(task.lines[task.lines.length - 1]);
+      return false;
+    } finally { store.save(); sendUI('git:status', { pairId: x.id, status: x.last.status }); }
+  };
   (async () => {
+    if (kind === 'statusAll') {
+      let ok = 0; for (const x of list) { if (await checkOne(x)) ok++; }
+      task.ok = ok === list.length; if (!task.ok) task.error = `${list.length - ok}/${list.length} dự án bị lỗi`;
+      return;
+    }
     const ctx = gitCtx(pair);
-    if (kind === 'pull') {
+    if (kind === 'status') {
+      await checkOne(pair);
+    } else if (kind === 'pull') {
       const r = await G.pull(pair, ctx);
       pair.last = { ...(pair.last || {}), branch: r.branch, sha: r.sha, date: r.date, pulledAt: Date.now() };
     } else if (kind === 'prepare') {
       prepared[pair.id] = await G.prepare(pair, ctx);
       pair.last = { ...(pair.last || {}), branch: prepared[pair.id].srcBranch, sha: prepared[pair.id].sha, date: prepared[pair.id].srcDate, pulledAt: Date.now() };
     } else {
-      let pr = prepared[pair.id]; if (!pr) throw new Error('Chưa chuẩn bị. Bấm Pull + Push trước.');
+      let pr = prepared[pair.id]; if (!pr) throw new Error('Chưa chuẩn bị. Bấm ⇪ Đẩy lại để chuẩn bị bản mới.');
       const want = opts && typeof opts.message === 'string' ? opts.message : pr.message;
       const hits = G.traceInMessage(want, ctx.src, pair.srcUrl, pr.sha);
       if (hits.length) throw new Error(`Nội dung commit còn dấu vết nguồn (${hits.join(', ')}). Sửa lại nội dung rồi bấm Đẩy lên.`);
-      if (opts && typeof opts.message === 'string') pr = prepared[pair.id] = await G.rewordPrepared(pr, opts.message, ctx);   // message edited in the confirm box
+      if (opts && typeof opts.message === 'string') pr = prepared[pair.id] = await G.rewordPrepared(pr, opts.message, ctx);   // message edited in the push drawer
       const r = await G.push(pr, ctx);
-      pair.last = { ...(pair.last || {}), pushedAt: Date.now(), pushedSha: pr.sha, pushedBranch: pr.dstBranch };
+      pair.last = { ...(pair.last || {}), pushedAt: Date.now(), pushedSha: pr.sha, pushedBranch: pr.dstBranch, status: { state: 'synced', ahead: 0, dstBranch: pr.dstBranch, at: Date.now() } };
       // push history of this project (target side only: nothing from the source is recorded here)
       pair.history = [{ at: Date.now(), branch: pr.dstBranch, commit: r.commit, message: pr.message, files: pr.fileCount }, ...(pair.history || [])].slice(0, 50);
       delete prepared[pair.id];
@@ -1232,11 +1342,12 @@ function startGitTask(pairId, kind, opts) {
     store.save();
     task.ok = true;
   })().catch((e) => {
-    const line = { t: new Date().toLocaleTimeString(), m: e.message || String(e), k: 'err' };
+    task.error = G.friendly(e.message || String(e));
+    const line = { t: new Date().toLocaleTimeString(), m: task.error, k: 'err' };
     task.lines.push(line); pushLog(line);
   }).finally(() => {
     task.done = true;
-    sendUI('git:done', { id: task.id, ok: task.ok, kind, pairId, prepared: prepared[pairId] || null });
+    sendUI('git:done', { id: task.id, ok: task.ok, kind, pairId: task.pairId, error: task.error, prepared: task.pairId ? prepared[task.pairId] || null : null });
   });
   return { id: task.id };
 }
@@ -1354,6 +1465,7 @@ app.whenReady().then(() => {
   if (upd.notice) notify(`${APP_NAME} đã quay về bản cũ`, `Bản ${upd.notice.from} ${upd.notice.type === 'corrupt' ? 'bị hỏng file' : 'lỗi khi khởi động'}, đang chạy ${upd.notice.to}.`, openUpdatePanel);
   if (process.env.METATOOLS_SELFTEST) require('./test/selftest')({ win, handlers, store, views, events, layout, ensureView, routeLink, current: () => current });
   if (process.env.METATOOLS_30_SELFTEST) require('./test/selftest-30')({ win, handlers, store, views, events, layout, ensureView, routeLink, sleepIdle, popped, pushEvent, gmailPollAll, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
+  if (process.env.METATOOLS_31_SELFTEST) require('./test/selftest-31')({ win, handlers, store, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_UPDATE_SELFTEST) require('./test/selftest-update')({ win, handlers, store, upd, BOOT, confirmStart });
   if (process.env.METATOOLS_UI_SELFTEST) require('./test/selftest-ui')({ win, handlers, store, views });
   if (process.env.METATOOLS_27_SELFTEST) require('./test/selftest-27')({ win, handlers, store, views, events, ensureView, routeLink, gmailPollAll, sleepIdle, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });

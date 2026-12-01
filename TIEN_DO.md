@@ -77,7 +77,7 @@ Bản darwin thêm `--arch=arm64,x64 --icon=assets/icon.icns --app-bundle-id=vn.
 - selftest-27 25/25 (thêm 6 bài ngủ app + mặc định).
 
 ## 3.0
-Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index.html`). Bước 1 (khung mới) + bước 2 (trình duyệt có tab + tách cửa sổ) đã xong, commit ở máy, **chưa push, chưa tag**. Bước 3–4 (Git một nút, Dự án kanban, két mã hoá + khoá app) chưa làm.
+Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index.html`). Bước 1 (khung mới) + bước 2 (trình duyệt có tab + tách cửa sổ) + bước 3 (Git một nút, Dự án kanban) đã xong, commit ở máy, **chưa push, chưa tag**. Bước 4 (két mã hoá + khoá app) chưa làm.
 
 ### Bước 1 — khung mới
 - **Cột trái = dịch vụ**: Hộp thư, Slack, Discord, Trình duyệt, Trello, Teams (chỉ hiện khi có hồ sơ bật Teams), Git, Dự án; Cài đặt ở đáy. Số tin từng dịch vụ = cộng mọi hồ sơ (Gmail tính vào Trình duyệt). Kích thước khung: RAIL 76, TOPBAR 44, WEBBAR 40, TABSTRIP 36 (main.js khớp với `--rail-w/--top-h/--bar-h/--tabs-h` trong style.css).
@@ -104,3 +104,28 @@ Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index
 - `METATOOLS_30_SELFTEST=<dir> METATOOLS_GMAIL_FEED=http://127.0.0.1:39178/feed/{gmail} METATOOLS_GMAIL_POLL_MS=3600000 elx.sh .` → kiểm khung mới + trình duyệt + tách cửa sổ, ảnh ghép bằng `/usr/bin/python3 test/compose30.py <dir> <đích>`.
 - Selftest cũ đã sửa theo giao diện mới (giữ ý kiểm): selftest, selftest-ui, selftest-27, selftest-28, selftest-ime, selftest-update, update.e2e.
 - Test giao diện: selftest-30 71/71 (01/12 21:30). Trên pod phải chạy Electron với --disable-dev-shm-usage (đã thêm vào elx.sh): /dev/shm chỉ 64 MB, thiếu cờ thì trang Slack/Teams thật báo ERR_INSUFFICIENT_RESOURCES và renderer UI sập.
+
+### Bước 3 — Git một nút + Dự án kanban (01/12)
+**Git (theo quyết định của sếp):**
+- **Một nick kéo chung** cho mọi hồ sơ (nick của sếp), chọn một lần ở **Cài đặt › Git** (mục mới: nick kéo chung + danh sách mọi nick, Thêm / Kiểm tra / Sửa). **Mỗi hồ sơ một nick đẩy**, chọn ở Cài đặt › Hồ sơ › mục Git (không cho chọn trùng nick kéo). Không có nick / email nào viết cứng trong code hay test.
+- Luồng giữ nguyên: kéo repo nguồn bằng nick kéo → đẩy 1 commit snapshot sang repo đích KHÁC bằng nick đẩy của hồ sơ, đứng tên nick đẩy; vẫn chặn dấu vết nguồn (tên / email / repo / mã commit) và lưu lịch sử đẩy.
+- `lib/gitacc.js` (thuần node, có test): `migrate(cfg)` chuyển dữ liệu 2.8, `resolve(cfg, pair)` chọn nick cho dự án (kéo = nick chung, đẩy = nick của hồ sơ; dự án mồ côi dùng nick đích cũ của chính nó), lỗi tiếng Việt; `usage()` chặn xoá nick đang dùng.
+- **Chuyển dữ liệu** (chạy khi mở config, chạy lại không đổi gì): `settings.gitPullAcc` = srcAcc của hồ sơ ĐẦU TIÊN có cặp nick (không có thì của dự án đầu tiên); mỗi hồ sơ `gitPush` = dstAcc của cặp nick cũ; hồ sơ nào kéo bằng nick KHÁC → ghi vào `settings.legacyPullAccs` [{profileId, profileName, accId}] + ghi chú một lần ở Cài đặt › Git ("Đã hiểu" → `legacyPullSeen`). Không xoá trường nào: `profile.gitPair`, `pair.srcAcc/dstAcc` giữ nguyên và vẫn được cập nhật theo nick mới (quay về 2.8 vẫn chạy). Xuất hồ sơ có thêm `gitPullAcc`; nhập hồ sơ 2.8 thì cặp nick cũ → nick đẩy.
+- **Màn Git**: tiêu đề + "⟳ Kéo mới tất cả"; dải "Nick kéo: X → Nick đẩy của hồ sơ <tên>: Y" + "Đổi" (ngăn bên phải chọn 2 nick); thẻ từng dự án: repo nguồn → đích (gọn owner/repo), luật nhánh, lần đẩy cuối, nhãn trạng thái (**n commit chưa đẩy / Đã khớp / Đích mới hơn / lỗi**), nút **⇪ Đẩy** (chính), Lịch sử, Kéo, Sửa; thẻ "＋ Thêm dự án"; Nhật ký thu gọn ở dưới.
+- "Kéo" = `G.status()` mới trong lib/git.js: tải nguồn + đích, so cây thư mục (khớp), nhánh đích có commit khác commit app đẩy lần cuối (đích mới hơn), đếm commit nguồn từ lần đẩy cuối (`rev-list --count`). Không tạo commit, không ghi gì lên đích. "Kéo mới tất cả" = một việc Git chạy lần lượt mọi dự án của hồ sơ, dự án lỗi không chặn dự án sau.
+- **Ngăn Đẩy** (bên phải): mở ngay ("Đang kéo code nguồn và chuẩn bị commit…" + bước đang chạy) → danh sách file thay đổi (git diff snapshot vs nhánh đích, + / − / ~), ô nội dung commit điền sẵn từ mẫu, nhãn kiểm dấu vết (kiểm khi gõ, có dấu vết thì khoá nút), nút "⇪ Đẩy lên <repo đích>" → thanh chạy → đóng ngăn + toast. Lỗi hiện ngay trong ngăn bằng tiếng Việt dễ hiểu (`G.friendly`: sai token, thiếu quyền ghi, không tìm thấy repo, mất mạng, nhánh được bảo vệ), có "Thử lại" / "Chuẩn bị lại". Lịch sử = ngăn bên phải, mỗi lần đẩy có nút Copy nội dung.
+- Ctrl/Cmd+K "Đẩy Git · <dự án>" mở thẳng ngăn Đẩy của dự án đó.
+- Lệnh cũ `git:saveProfilePair` vẫn còn (đặt nick kéo chung + nick đẩy của hồ sơ) cho test/lệnh cũ.
+
+**Dự án kanban:**
+- 4 cột **Chưa làm / Đang làm / Chờ duyệt / Xong** ↔ trạng thái đã lưu: `todo` (mới) + `paused` cũ (hiện nhãn "Tạm dừng" trong cột Chưa làm) / `doing` / `waiting` (2.x gọi "Chờ") / `done`. Không đổi giá trị cũ nào trong dữ liệu; kéo thẻ sang cột nào thì ghi trạng thái chính của cột đó, thả lại đúng cột thì không đổi gì. Dự án mới mặc định `todo`.
+- Thẻ: tên, hạn chót (đỏ "trễ" nếu quá hạn mà chưa xong; dự án Xong chỉ hiện ngày), người phụ trách, avatar hồ sơ, thanh tiến độ, số việc xong.
+- Kéo thả giữa cột → `proj:patch` (sang Xong thì progress = 100) → lưu + **tự đồng bộ** (`projSyncSoon`, 1,5 giây sau lần sửa cuối, chỉ khi đã cài repo đồng bộ; đang đồng bộ thì xếp hàng chạy lại). Đồng bộ gửi bản chụp rồi gộp lại với dữ liệu hiện tại → sửa trong lúc đang đồng bộ không bị mất.
+- Bấm thẻ → ngăn chi tiết: trạng thái, hạn chót, việc cần làm (tick lưu ngay, thêm việc bằng Enter), ghi chú (tự lưu), link, "Mở nhanh" Slack / Trello / Git của từng hồ sơ gắn với dự án, "Sửa đầy đủ…" (form cũ). Ctrl+K "Dự án · …" mở ngăn này.
+- Sửa lỗi cũ: tính "trễ / hôm nay / còn n ngày" theo ngày (trước đây hạn hôm qua vẫn hiện "hôm nay").
+
+**Test (pod, 01/12):**
+- Unit `npm test`: git 30/30 (thêm status khớp / chưa đẩy / đích mới hơn + lỗi tiếng Việt), update 64/64, projsync 7/7, **gitacc 21/21 (mới: chuyển dữ liệu + chọn nick)**, browser 8/8.
+- `METATOOLS_USERDATA=<tmp> METATOOLS_GIT_TEST=1 METATOOLS_NO_TRAY=1 METATOOLS_31_SELFTEST=<dir> METATOOLS_SHOTS=<thư mục ảnh> elx.sh .` → **selftest-31 37/37**: chuyển dữ liệu, Cài đặt › Git + ghi chú một lần, form hồ sơ chọn nick đẩy, màn Git, Kéo mới tất cả, ngăn Đẩy (file + ô commit + chặn dấu vết + đẩy thật vào repo giả), Lịch sử, Ctrl+K, lỗi tiếng Việt, kanban kéo thả + lưu + đồng bộ, ngăn chi tiết tick việc / ghi chú / thêm việc / đổi trạng thái / Mở nhanh. Chỉ dùng repo giả trên máy, không đụng GitHub.
+- selftest-30 71/71, selftest-28 19/19, selftest 39/39 (sửa theo giao diện mới: ngăn Đẩy thay bảng xác nhận, Cài đặt có mục Git).
+- Ảnh: `~/workspace/tools/TomMultitask3_shots/3x_*.png` (Git sáng/tối, ngăn Đẩy sáng/tối, Lịch sử, Cài đặt › Git, kanban sáng/tối, ngăn dự án sáng/tối).

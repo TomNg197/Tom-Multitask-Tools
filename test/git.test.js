@@ -78,6 +78,21 @@ const pair = { id: 'p1', srcUrl: path.join(D, 'src.git'), dstUrl: path.join(D, '
   chk('T7 edited commit message pushed, tree unchanged', sh('git log -1 --format=%B main', path.join(D, 'tgt.git')).startsWith('Sửa tay: cập nhật màn chơi') && sh('git rev-parse main^{tree}', path.join(D, 'tgt.git')) === treeBefore && sh('git log -1 --format=%ae main', path.join(D, 'tgt.git')) === 'dev@congty.vn');
   let empty = false; try { await G.rewordPrepared(p, '   ', ctx); } catch { empty = true; }
   chk('T8 empty commit message refused', empty);
+  // T9 3.0 status ("Kéo"): synced → ahead (n commits since the last pushed source sha) → dstNewer (someone else pushed)
+  const pushedSrc = sh('git rev-parse main', path.join(D, 'src.git'));
+  const hist = [{ branch: 'main', commit: sh('git rev-parse main', path.join(D, 'tgt.git')) }];
+  let st = await G.status(fixed, ctx, { pushedSha: pushedSrc, history: hist });
+  chk('T9 status synced after push', st.state === 'synced' && st.ahead === 0, JSON.stringify(st));
+  sh('echo s1>s1.txt && git add . && git commit -qm s1 && echo s2>s2.txt && git add . && git commit -qm s2 && git push -q ../src.git main', path.join(D, 'src'), me);
+  st = await G.status(fixed, ctx, { pushedSha: pushedSrc, history: hist });
+  chk('T10 status ahead counts new source commits', st.state === 'ahead' && st.ahead === 2, JSON.stringify(st));
+  sh('cd tc && git pull -q origin main && echo c2>c2.txt && git add . && git -c user.name=col -c user.email=col@x commit -qm c2 && git push -q origin main');
+  st = await G.status(fixed, ctx, { pushedSha: pushedSrc, history: hist });
+  chk('T11 status dstNewer when the target moved after our push', st.state === 'dstNewer', JSON.stringify(st));
+  const tgtBefore = sh('git rev-parse main', path.join(D, 'tgt.git'));
+  chk('T12 status never writes to the target', tgtBefore === sh('git rev-parse main', path.join(D, 'tgt.git')) && !sh("git log --all --format=%an", path.join(D, 'tgt.git')).includes('me'));
+  chk('friendly: auth error → Vietnamese hint', /token sai/.test(G.friendly('fatal: Authentication failed for https://x')));
+  chk('friendly: app message kept as is', G.friendly('Push bị từ chối: repo đích vừa có thay đổi mới.') === 'Push bị từ chối: repo đích vừa có thay đổi mới.');
   console.log(ok, '/', tot);
   fs.rmSync(D, { recursive: true, force: true });
   process.exit(ok === tot ? 0 : 1);
