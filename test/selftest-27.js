@@ -58,8 +58,9 @@ module.exports = async function selftest(ctx) {
 
     // giao diện: chọn hồ sơ → số trên đúng nút tab; bảng trượt có chip từng app
     await ctx.ui(`refresh().then(() => selectProfile(${JSON.stringify(p1.id)}))`); await wait(800);
-    const tabs = await ctx.ui("[...document.querySelectorAll('#tabs button')].map(b => b.dataset.tab + ':' + ((b.querySelector('.tcnt')||{}).textContent||'')).join(' ')");
-    chk('nút tab hiện số riêng', /discord:1/.test(tabs) && /trello:1/.test(tabs) && /google:3/.test(tabs), tabs);
+    // 3.0: số riêng từng dịch vụ ở cột trái (Gmail tính vào Trình duyệt)
+    const tabs = await ctx.ui("[...document.querySelectorAll('#rail .svc')].map(b => b.dataset.s + ':' + ((b.querySelector('.rcnt:not(.hidden)')||{}).textContent||'')).join(' ')");
+    chk('nút dịch vụ hiện số riêng', /discord:1/.test(tabs) && /trello:1/.test(tabs) && /browser:3/.test(tabs), tabs);
 
     // mở tab Discord → tin Discord thành đã đọc, Gmail vẫn còn
     await ctx.ui("selectTab('discord')"); await wait(800);
@@ -69,19 +70,20 @@ module.exports = async function selftest(ctx) {
     // ---- bảng hồ sơ trượt: trang không co giãn
     const v = ctx.views[p1.id].discord; await wait(500);
     const before = v.getBounds();
-    await ctx.ui('openFly()'); await wait(1200);
+    await ctx.ui('openAcct()'); await wait(1200);
     const frozen = await ctx.ui("(() => { const i = document.getElementById('frozen'); return !i.classList.contains('hidden') && i.src.startsWith('data:image') ? i.style.width : ''; })()");
     chk('mở bảng: web view gỡ ra, ảnh chụp thay chỗ', !ctx.win.contentView.children.includes(v) && frozen === before.width + 'px', `${frozen} vs ${before.width}`);
     chk('kích thước web view không đổi khi bảng mở', JSON.stringify(v.getBounds()) === JSON.stringify(before), JSON.stringify([before, v.getBounds()]));
     await ctx.win.webContents.capturePage().then((img) => fs.writeFileSync(path.join(out, 'fly_open.png'), img.toPNG()));
-    await ctx.ui('closeFly(true)'); await wait(600);
+    await ctx.ui('closeAll()'); await wait(600);
     chk('đóng bảng: gắn lại đúng kích thước cũ, bỏ ảnh', ctx.win.contentView.children.includes(v) && JSON.stringify(v.getBounds()) === JSON.stringify(before) && await ctx.ui("document.getElementById('frozen').classList.contains('hidden')"), JSON.stringify(v.getBounds()));
 
     // ---- link lạ mở trong app
     const r1 = ctx.routeLink(p1, 'https://example.com/form?id=1', 'slack');
-    chk('link web bất kỳ → tab Web trong app (không ra trình duyệt ngoài)', r1.action === 'deny' && ctx.current().tab === 'web' && await until(() => /example\.com/.test(ctx.views[p1.id].web.webContents.getURL())), ctx.views[p1.id].web && ctx.views[p1.id].web.webContents.getURL());
+    const tv0 = () => ctx.views[p1.id] && ctx.views[p1.id]['tab:' + ctx.store.cfg.browser[p1.id].active];
+    chk('link web bất kỳ → tab trong Trình duyệt của app (không ra trình duyệt ngoài)', r1.action === 'deny' && ctx.current().tab === 'browser' && await until(() => tv0() && /example\.com/.test(tv0().webContents.getURL())), tv0() && tv0().webContents.getURL());
     ctx.routeLink(p1, 'https://forms.gle/abc123', 'discord');
-    chk('link Google Form rút gọn → tab Google', ctx.current().tab === 'google');
+    chk('link Google Form rút gọn → tab Trình duyệt', ctx.current().tab === 'browser' && /forms\.gle/.test(ctx.store.cfg.browser[p1.id].tabs.find((t) => t.id === ctx.store.cfg.browser[p1.id].active).url));
 
     // ---- 2.7.1: mặc định không chạy ngầm Trello/Discord; ngủ app không dùng
     const p3 = await call('prof:save', { name: 'Có link Discord', discordUrl: 'https://discord.com/channels/@me', trelloUrl: 'https://trello.com/' });
@@ -97,7 +99,7 @@ module.exports = async function selftest(ctx) {
     const tv2 = ctx.ensureView(p3, 'trello'); await until(() => tv2.webContents.getURL() !== '', 15000);
     chk('mở lại app đã ngủ → về đúng trang cũ', tv2.webContents.getURL() === tUrl || /trello\.com/.test(tv2.webContents.getURL()), tv2.webContents.getURL() + ' vs ' + tUrl);
     await call('app:setSleep', { min: 0 });
-    ctx.ensureView(p3, 'google');
+    ctx.ensureView(p3, 'tab:' + ctx.store.cfg.browser[p3.id].tabs[0].id);
     chk('Không ngủ = 0 → không tắt gì', ctx.sleepIdle(Date.now() + 999 * 60000).length === 0);
 
     // ---- bấm tin trong Tin mới → mở đúng app

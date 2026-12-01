@@ -1,3 +1,23 @@
+## Tom Multitask 3.0.0
+
+**Giao diện mới:**
+- **Cột trái là dịch vụ**: Hộp thư, Slack, Discord, Trình duyệt, Trello, Teams, Git, Dự án. Số tin trên mỗi dịch vụ cộng từ mọi hồ sơ.
+- **Đổi tài khoản ở góc trên trái** (giống Gmail): xem nhanh mỗi hồ sơ có bao nhiêu tin ở đâu, bấm Ctrl/Cmd+1…9 để đổi. Trong Slack/Discord/… có dải hồ sơ để đổi tài khoản cho đúng dịch vụ đó.
+- **Hộp thư chung**: tin mới của mọi hồ sơ, mọi dịch vụ ở một chỗ; lọc theo dịch vụ hoặc hồ sơ; bấm tin là mở đúng chỗ.
+- **Ctrl/Cmd+K**: gõ không dấu để mở nhanh hồ sơ, dịch vụ, dự án, đẩy Git, cài đặt.
+- **Sáng / tối**: Cài đặt → Giao diện (Theo máy / Sáng / Tối) hoặc nút ◐.
+- **Cài đặt chia mục**: Hồ sơ, Thông báo (bật/tắt từng hồ sơ × dịch vụ), Hiệu năng, Giao diện, Phím tắt, Cập nhật.
+
+**Trình duyệt có tab** (thay tab Drive/Gmail và tab Web cũ):
+- Drive và Gmail ghim sẵn, đúng tài khoản Google của hồ sơ, không phải đăng nhập lại. Thêm tab, thanh địa chỉ, quay lại / đi tiếp; app nhớ các tab đang mở.
+- Link Drive/Docs và link web trong Slack, Discord… mở thành tab ngay trong app.
+
+**Tách cửa sổ:** nút "Tách cửa sổ" (hoặc kéo tab ra ngoài) đưa Slack, Drive, một tab bất kỳ… ra cửa sổ riêng mà trang không tải lại. Đóng cửa sổ đó là trang về lại app. App nhớ vị trí cửa sổ.
+
+**Teams (tuỳ chọn):** bật trong Cài đặt → Hồ sơ cho hồ sơ cần dùng Microsoft Teams.
+
+Dữ liệu cũ (hồ sơ, phiên đăng nhập, nick Git, dự án, cài đặt) giữ nguyên.
+
 ## Tom Multitask 2.8.0
 
 **Git theo dự án:**

@@ -75,3 +75,31 @@ Bản darwin thêm `--arch=arm64,x64 --icon=assets/icon.icns --app-bundle-id=vn.
 - `sleepIdle()` mỗi 60 s: view không hiện quá `settings.sleepMin` phút (mặc định 10, 0 = tắt), không `notifyOn` (Google luôn ngủ được vì Gmail dùng feed), không `isCurrentlyAudible` → `wc.close()`, nhớ URL trong `slept[pid][kind]`; `ensureView` mở lại đúng URL. `lastSeen` cập nhật trong `layout()` + `ensureView`.
 - `notifyOn` mặc định: Slack + Gmail (nếu có Gmail); Trello/Discord phải tick.
 - selftest-27 25/25 (thêm 6 bài ngủ app + mặc định).
+
+## 3.0
+Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index.html`). Bước 1 (khung mới) + bước 2 (trình duyệt có tab + tách cửa sổ) đã xong, commit ở máy, **chưa push, chưa tag**. Bước 3–4 (Git một nút, Dự án kanban, két mã hoá + khoá app) chưa làm.
+
+### Bước 1 — khung mới
+- **Cột trái = dịch vụ**: Hộp thư, Slack, Discord, Trình duyệt, Trello, Teams (chỉ hiện khi có hồ sơ bật Teams), Git, Dự án; Cài đặt ở đáy. Số tin từng dịch vụ = cộng mọi hồ sơ (Gmail tính vào Trình duyệt). Kích thước khung: RAIL 76, TOPBAR 44, WEBBAR 40, TABSTRIP 36 (main.js khớp với `--rail-w/--top-h/--bar-h/--tabs-h` trong style.css).
+- **Đổi tài khoản** ở góc trên trái (kiểu Gmail): mỗi dòng hồ sơ có số tin từng dịch vụ ("Slack 2 · Trello 3"), Ctrl/Cmd+1…9, "Thêm hồ sơ", "Quản lý hồ sơ". Trong một dịch vụ web có dải hồ sơ (pill) để đổi tài khoản cho đúng dịch vụ đó. Ctrl/Cmd+1…9 bấm trong trang web cũng đổi được (main chặn ở `before-input-event`, gửi `ui:key`).
+- **Hộp thư chung**: lấy từ `events` (thông báo trang + feed Gmail), lọc theo dịch vụ / hồ sơ, bấm tin → mở đúng dịch vụ của đúng hồ sơ (Gmail → tab Gmail trong Trình duyệt), "Đánh dấu đã đọc" theo bộ lọc.
+- **Hộp lệnh Ctrl/Cmd+K**: tìm không dấu ("cai dat thong bao"), chữ theo thứ tự cũng khớp; hồ sơ × dịch vụ, hồ sơ, dự án, "Đẩy Git · <dự án>" (chạy Pull + Push → bảng xác nhận), mục Cài đặt, sáng/tối, tab mới, kiểm tra cập nhật. Trong trang Slack/Discord, Ctrl+K vẫn là phím của trang (không chiếm).
+- **Cài đặt chia mục**: Hồ sơ (danh sách + form sửa: Slack, Discord, Trình duyệt = Gmail + trang mở sẵn, Trello, Teams bật/tắt + link, cặp nick Git, logo, màu; xuất/nhập), Thông báo (bảng hồ sơ × dịch vụ, `prof:notify`), Hiệu năng (ngủ app, chạy khi mở máy, thoát), Giao diện (Theo máy/Sáng/Tối → `nativeTheme.themeSource`), Phím tắt, Cập nhật (thẻ cập nhật cũ giữ nguyên id).
+- **Lớp đè lên trang web** (bảng đổi tài khoản, hộp lệnh, hộp thoại, menu tab): dùng lại cơ chế 2.7.0 `app:peek` (chụp ảnh trang, gỡ view, gắn lại đúng kích thước) → không co giãn trang, không mất con trỏ (UniKey).
+- **Teams**: dịch vụ tuỳ chọn từng hồ sơ (`p.teams`, `p.teamsUrl`, mặc định https://teams.microsoft.com/v2/), có số tin (tiêu đề "(n)") + báo tin; đăng nhập Microsoft là popup cùng phiên.
+
+### Bước 2 — Trình duyệt có tab + tách cửa sổ
+- `lib/browser.js` (thuần node, có test): tab mặc định Drive + Gmail ghim (đúng tài khoản Google của hồ sơ qua authuser), thêm trang mở sẵn của hồ sơ; lưu ở `config.browser[pid] = { tabs, active }`; thanh địa chỉ nhận link / tên miền trơn / từ khoá (tìm Google).
+- View của tab: `views[pid]['tab:<id>']`, cùng partition `persist:p-<id>` như tab Google cũ → **không phải đăng nhập lại**. Link Google/web từ Slack/Discord… mở thành tab (tab cùng link thì chọn lại). Ctrl/Cmd+T/W/L trong tab. Kéo thả để đổi thứ tự, chuột giữa đóng, chuột phải: tách / ghim / đóng.
+- **Tách cửa sổ** (`popOut`): gỡ view khỏi cửa sổ chính, gắn vào BrowserWindow mới (cùng webContents → trang không tải lại, chữ đang gõ còn nguyên). Đầu cửa sổ là `ui/popout.html` (preload-pop.js, IPC `pop:call` chỉ điều khiển đúng view của cửa sổ đó). Đóng cửa sổ → `close` gỡ view ra TRƯỚC khi cửa sổ huỷ → view về cửa sổ chính. Vị trí nhớ ở `config.popouts['pid|slot']` (và theo dịch vụ), cửa sổ lọt ra ngoài màn hình thì về giữa.
+- Cửa sổ tách vẫn: đếm tin, báo tin (bấm thông báo → đưa cửa sổ đó lên), dịch (bản dịch hiện ở dải dưới chính cửa sổ đó, trang co lại), menu chuột phải, chuyển link; **không bao giờ ngủ**.
+- Kéo tab ra ngoài cửa sổ = tách ngay chỗ thả (dựa vào toạ độ `dragend`; máy nào Chromium báo toạ độ 0 thì dùng chuột phải → Tách).
+
+### Dữ liệu cũ
+- `lib/store.js`: thêm `browser`, `popouts`, `schema: 3`, `settings.theme`; không xoá trường nào, `version: 2` giữ nguyên (quay về 2.8 vẫn đọc được). Hồ sơ nhập từ file cũng được tạo tab mặc định. Thư mục userData vẫn "MetaTools", id hồ sơ + partition giữ nguyên.
+- Tên tab cũ `google`/`web` (UI, `app:show`, `app:nav`) tự hiểu là `browser`. Khoá số tin Gmail vẫn là `google`.
+
+### Test (pod, 01/12)
+- Unit: git 24/24, update 64/64, projsync 7/7, browser 8/8 (`npm test`).
+- `METATOOLS_30_SELFTEST=<dir> METATOOLS_GMAIL_FEED=http://127.0.0.1:39178/feed/{gmail} METATOOLS_GMAIL_POLL_MS=3600000 elx.sh .` → kiểm khung mới + trình duyệt + tách cửa sổ, ảnh ghép bằng `/usr/bin/python3 test/compose30.py <dir> <đích>`.
+- Selftest cũ đã sửa theo giao diện mới (giữ ý kiểm): selftest, selftest-ui, selftest-27, selftest-28, selftest-ime, selftest-update, update.e2e.

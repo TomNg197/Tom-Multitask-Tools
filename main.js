@@ -1,18 +1,23 @@
 'use strict';
-// MetaTools 2 — one desktop app (macOS / Windows): many Slack accounts, each with its own Google (Drive/Gmail) tab and
-// git accounts + pairs (pull newest branch -> push one snapshot commit, no personal history). No browser needed.
-const { app, BrowserWindow, WebContentsView, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, shell, session, dialog, safeStorage } = require('electron');
+// Tom Multitask 3 (MetaTools) — one desktop app (macOS / Windows): many profiles, each with its own Slack, Discord,
+// mini browser (Drive + Gmail + any tab), Trello, Teams and a git nick pair (pull newest branch -> push one snapshot commit,
+// no personal history). 3.0: left rail = services, account switcher on top, global inbox, Ctrl/Cmd+K palette, pop-out windows.
+const { app, BrowserWindow, WebContentsView, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, shell, session, dialog, safeStorage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const Store = require('./lib/store');
 const G = require('./lib/git');
+const B = require('./lib/browser');
 const { translate } = require('./lib/translate');
 const U = require('./lib/updater');
 const PS = require('./lib/projsync');
 
-const SIDEBAR = 76;        // profile column
-const TABCOL = 64;        // vertical tab column of the selected profile (always shown next to a web view)
-const TOPBAR = 52;
+// 3.0 layout (must match ui/style.css): service rail on the left, title bar on top, then the service bar (+ tab strip for the browser)
+const RAIL = 76;
+const TOPBAR = 44;
+const WEBBAR = 40;
+const TABSTRIP = 36;
+const POPBAR = 40;         // header of a pop-out window
 const IS_MAC = process.platform === 'darwin';
 // 2.5.0: tên hiển thị đổi thành "Tom Multitask"; productName trong package.json vẫn là MetaTools để thư mục dữ liệu
 // (hồ sơ, phiên đăng nhập, khoá mã hoá, bản cập nhật) giữ nguyên chỗ cũ trên máy đã cài
@@ -29,11 +34,13 @@ let tray = null;
 let store = null;
 let quitting = false;
 let flushed = false;
-const views = {};          // profileId -> { slack, google, trello, discord, web: WebContentsView }
-const unread = {};         // 2.7.0: profileId -> { slack, google, trello, discord: number | '•' } (đọc từ tiêu đề trang / feed Gmail)
-const events = [];         // notification feed: { id, p: profileId, k: kind, t, b, at, read }
+// profileId -> { slot: WebContentsView }. slot = service kind (slack, discord, trello, teams) or 'tab:<id>' (a browser tab)
+const views = {};
+const unread = {};         // 2.7.0: profileId -> { slack, google, trello, discord, teams: number | '•' } (google = Gmail, đọc từ tiêu đề trang / feed)
+const events = [];         // notification feed (3.0: Hộp thư chung): { id, p: profileId, k: kind, t, b, at, read }
 let evSeq = 0;
-let current = { profileId: null, tab: 'slack', overlay: false, peek: 0 };   // peek: bảng hồ sơ đang trượt ra → web view tạm thay bằng ảnh chụp
+// tab = dịch vụ đang chọn (slack | discord | browser | trello | teams | git | none); peek: một lớp HTML (bảng, hộp lệnh, hộp thoại) đang đè lên → web view tạm thay bằng ảnh chụp
+let current = { profileId: null, tab: 'slack', overlay: false, peek: 0 };
 const gitStatus = {};      // accId -> {ok, who, expires, msg, at}
 const prepared = {};       // pairId -> prepare result
 let task = null;           // { id, title, lines: [], done, ok }
@@ -47,9 +54,16 @@ function cleanUA(ua) {
 
 function iconPath(name) { return path.join(__dirname, 'assets', name); }
 
+// ------------------------------------------------------------------ theme (3.0: Theo máy / Sáng / Tối)
+function themeSetting() { const t = store && store.cfg.settings.theme; return t === 'light' || t === 'dark' ? t : ''; }
+function applyTheme() {
+  if (process.env.METATOOLS_UI_THEME) return;   // UI selftest picks its own
+  nativeTheme.themeSource = themeSetting() || 'system';
+}
+function bgColor() { return nativeTheme.shouldUseDarkColors ? '#141312' : '#f3f1ef'; }
+
 // ------------------------------------------------------------------ window + layout
-// Translucent side columns (macOS 26 / Windows 11 look): vibrancy on macOS, Mica on Windows 11 22H2+ (build 22621),
-// solid colours elsewhere. The UI gets the choice as ?mat=... and only makes its columns see-through when it is real.
+// Translucent rail (macOS vibrancy / Windows 11 Mica) only when real; the UI gets the choice as ?mat=...
 function material() {
   if (process.env.METATOOLS_MATERIAL) return process.env.METATOOLS_MATERIAL;   // tests
   if (IS_MAC) return 'vibrancy';
@@ -62,8 +76,8 @@ function createWindow() {
   const glass = mat === 'vibrancy' || mat === 'mica';
   win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 980, minHeight: 600, show: false, title: APP_NAME,
-    backgroundColor: glass ? '#00000000' : (nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f5f5f7'), icon: iconPath('icon.png'),
-    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 22, y: 20 } } : {}),
+    backgroundColor: glass ? '#00000000' : bgColor(), icon: iconPath('icon.png'),
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 15 } } : {}),
     ...(mat === 'vibrancy' ? { vibrancy: 'sidebar', visualEffectState: 'followWindow' } : {}),
     ...(mat === 'mica' ? { backgroundMaterial: 'mica' } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -73,7 +87,16 @@ function createWindow() {
   win.once('ready-to-show', () => { if (!START_HIDDEN) win.show(); });
   // a freshly updated payload counts as good once the window is up and nothing crashed for a few seconds
   win.webContents.once('did-finish-load', () => setTimeout(confirmStart, Number(process.env.METATOOLS_UPDATE_GOOD_MS) || 10000));
-  win.on('resize', layout);
+  win.on('resize', () => layout());
+  // khung app (HTML) bị sập thì tự nạp lại (tối đa 3 lần / 5 phút); trang web của các hồ sơ không bị ảnh hưởng
+  let uiCrashes = [];
+  win.webContents.on('render-process-gone', (e, d) => {
+    console.log('[ui] renderer gone:', d.reason, d.exitCode);
+    if (d.reason === 'clean-exit' || quitting) return;
+    uiCrashes = uiCrashes.filter((t) => Date.now() - t < 300000).concat(Date.now());
+    if (uiCrashes.length <= 3) setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); }, 500);
+  });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
   win.on('focus', () => sendUI('ui:focus', true));
   win.on('close', (e) => {
     if (quitting) return;
@@ -96,70 +119,85 @@ function showWindow(profileId) {
 
 function sendUI(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch, data); }
 
-function contentBounds() {
+function contentBounds(kind) {
   const [w, h] = win.getContentSize();
-  const left = SIDEBAR + TABCOL;
-  return { x: left, y: TOPBAR, width: Math.max(100, w - left), height: Math.max(100, h - TOPBAR) };
+  const top = TOPBAR + WEBBAR + (kind === 'browser' ? TABSTRIP : 0);
+  return { x: RAIL, y: top, width: Math.max(100, w - RAIL), height: Math.max(100, h - top) };
 }
 
 // Attach only the visible web view. Idempotent on purpose: the UI calls this on every render (badge counts change
 // whenever Slack's title does), and detaching + re-attaching the view that is already shown takes the keyboard focus
 // away from it. That broke typing mid-word, which UniKey on Windows shows first: its Backspace + new letters landed
-// outside the Slack box (v2.4 fix, test/selftest-ime.js).
+// outside the Slack box (v2.4 fix, test/selftest-ime.js). 3.0: a view popped out into its own window is never touched here.
 function layout(focusView) {
   if (!win) return;
   const cv = win.contentView;
   const p = profile(current.profileId);
-  const want = p && !current.overlay && !current.peek && WEB_KINDS.includes(current.tab) ? ensureView(p, current.tab) : null;
+  let want = null;
+  if (p && !current.overlay && !current.peek && SERVICE_KINDS.includes(current.tab)) {
+    const slot = slotOf(p, current.tab);
+    if (slot && !popped[popKey(p.id, slot)]) want = ensureView(p, slot);
+  }
   for (const pid of Object.keys(views)) {
-    for (const k of WEB_KINDS) {
-      const v = views[pid][k];
-      if (v && v !== want && cv.children.includes(v)) cv.removeChildView(v);
-    }
+    for (const v of Object.values(views[pid])) if (v && v !== want && cv.children.includes(v)) cv.removeChildView(v);
   }
   if (!want) return;
-  seen(p.id, current.tab);
+  seen(p.id, slotOf(p, current.tab));
   if (!cv.children.includes(want)) cv.addChildView(want);
-  want.setBounds(contentBounds());
-  if (focusView) want.webContents.focus();   // the user picked this profile / tab: typing goes straight there
+  const b = contentBounds(current.tab); const o = want.getBounds();
+  if (o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) want.setBounds(b);
+  if (focusView) want.webContents.focus();   // the user picked this profile / service: typing goes straight there
 }
 
 let peekSeq = 0;
 function shownView() {
   const cv = win && win.contentView; if (!cv) return null;
-  for (const pid of Object.keys(views)) for (const k of WEB_KINDS) { const v = views[pid][k]; if (v && cv.children.includes(v)) return v; }
+  for (const pid of Object.keys(views)) for (const v of Object.values(views[pid])) if (v && cv.children.includes(v)) return v;
   return null;
 }
 
-// ------------------------------------------------------------------ profiles + web views
+// ------------------------------------------------------------------ profiles + services
 function profile(id) { return store.cfg.profiles.find((p) => p.id === id); }
 function partitionOf(p) { return `persist:p-${p.id}`; }
 
-const WEB_KINDS = ['slack', 'google', 'trello', 'discord', 'web'];
-// ứng dụng có thông báo + số tin chưa đọc riêng (2.7.0); 'web' = tab mở mọi link khác ngay trong app, không báo tin
-const NOTIFY_KINDS = ['slack', 'google', 'trello', 'discord'];
-const KIND_LABEL = { slack: 'Slack', google: 'Gmail', trello: 'Trello', discord: 'Discord', web: 'Web' };
+// dịch vụ có web view (Git, Dự án, Hộp thư là giao diện của app)
+const SERVICE_KINDS = ['slack', 'discord', 'browser', 'trello', 'teams'];
+// ứng dụng có thông báo + số tin chưa đọc riêng (2.7.0); 'google' = Gmail (3.0: nằm trong dịch vụ Trình duyệt, đếm bằng feed)
+const NOTIFY_KINDS = ['slack', 'google', 'trello', 'discord', 'teams'];
+const KIND_LABEL = { slack: 'Slack', google: 'Gmail', trello: 'Trello', discord: 'Discord', teams: 'Teams', browser: 'Trình duyệt' };
 const TRELLO_RE = /^https:\/\/([a-z0-9-]+\.)*(trello\.com|trellocdn\.com)\//i;
 const DISCORD_RE = /^https:\/\/([a-z0-9-]+\.)*(discord\.com|discordapp\.com|discord\.gg|discordapp\.net|discord\.media)\//i;
-const LOGIN_RE = /^https:\/\/(accounts\.google\.com|id\.atlassian\.com|appleid\.apple\.com|login\.microsoftonline\.com)\//i;
+const TEAMS_RE = /^https:\/\/(teams\.microsoft\.com|teams\.live\.com|teams\.cloud\.microsoft)\//i;
+const LOGIN_RE = /^https:\/\/(accounts\.google\.com|id\.atlassian\.com|appleid\.apple\.com|login\.microsoftonline\.com|login\.live\.com)\//i;
 const GOOGLE_RE = /^https:\/\/([a-z0-9-]+\.)*(google\.com|googleusercontent\.com|gstatic\.com|forms\.gle|goo\.gl)\//i;
 const SLACK_RE = /^https:\/\/([a-z0-9-]+\.)*(slack\.com|slack-edge\.com|slack-files\.com|slack-redir\.net)\//i;
+const TEAMS_HOME = 'https://teams.microsoft.com/v2/';
 
 function trelloHome(p) { return p.trelloUrl || 'https://trello.com/'; }
 function discordHome(p) { return p.discordUrl || 'https://discord.com/app'; }
-function homeOf(p, kind) { return kind === 'slack' ? (p.slackUrl || 'https://app.slack.com/client') : kind === 'trello' ? trelloHome(p) : kind === 'discord' ? discordHome(p) : kind === 'web' ? 'about:blank' : googleHome(p); }
-// bật báo tin hệ điều hành cho từng app của hồ sơ; chưa chỉnh lần nào: Slack bật, app khác bật khi hồ sơ đã điền link/Gmail của app đó
+function teamsHome(p) { return p.teamsUrl || TEAMS_HOME; }
+function googleHome(p) { return B.driveUrl(p); }
+function kindOfSlot(slot) { return String(slot).startsWith('tab:') ? 'browser' : slot; }
+function tabOfSlot(p, slot) { const id = String(slot).slice(4); return browserOf(p).tabs.find((t) => t.id === id) || null; }
+function homeOf(p, slot) {
+  const kind = kindOfSlot(slot);
+  if (kind === 'slack') return p.slackUrl || 'https://app.slack.com/client';
+  if (kind === 'trello') return trelloHome(p);
+  if (kind === 'discord') return discordHome(p);
+  if (kind === 'teams') return teamsHome(p);
+  const t = tabOfSlot(p, slot);
+  return t ? t.url : googleHome(p);
+}
+// bật báo tin hệ điều hành cho từng app của hồ sơ; chưa chỉnh lần nào: Slack bật, Gmail bật khi có Gmail; app khác phải tick
 function notifyOn(p, kind) {
   if (!p || p.notify === false || !NOTIFY_KINDS.includes(kind)) return false;
+  if (kind === 'teams' && !p.teams) return false;
   const a = p.notifyApps || {};
   if (typeof a[kind] === 'boolean') return a[kind];
   // 2.7.1: Trello/Discord chạy ngầm tốn 150–300 MB mỗi cái → mặc định tắt, chỉ chạy ngầm khi sếp tick. Gmail đọc feed, gần như không tốn RAM.
   return kind === 'slack' || (kind === 'google' && !!p.gmail);
 }
-
-function googleHome(p) {
-  return p.gmail ? `https://drive.google.com/drive/my-drive?authuser=${encodeURIComponent(p.gmail)}` : 'https://drive.google.com/drive/my-drive';
-}
+function hasService(p, kind) { return SERVICE_KINDS.includes(kind) && (kind !== 'teams' || !!p.teams); }
 
 // make Google pick this profile's company account even if several Google accounts are signed in here
 function withAuthUser(url, p) {
@@ -183,71 +221,161 @@ function setupSession(p) {
   return ses;
 }
 
-function ensureView(p, kind) {
+// ------------------------------------------------------------------ browser tabs (3.0)
+function browserOf(p) { return B.ensure(store.cfg, p); }
+function slotOf(p, kind) {
+  if (kind !== 'browser') return hasService(p, kind) ? kind : null;
+  const st = browserOf(p); return st.active ? 'tab:' + st.active : null;
+}
+let saveTimer = null;
+// ghi config chậm 1 s nhưng không bị dời mãi (trang khác đang tải liên tục cũng không chặn được việc ghi)
+function saveSoon() { if (saveTimer) return; saveTimer = setTimeout(() => { saveTimer = null; store.save(); }, 1000); }
+function browserPublic(p) {
+  const st = browserOf(p);
+  return { profileId: p.id, active: st.active, tabs: st.tabs.map((t) => ({ ...t, popped: !!popped[popKey(p.id, 'tab:' + t.id)], live: !!(views[p.id] && views[p.id]['tab:' + t.id]) })) };
+}
+function sendBrowser(p) { sendUI('ui:browser', browserPublic(p)); }
+
+function newTab(p, url, opts = {}) {
+  const st = browserOf(p);
+  if (st.tabs.length >= B.MAX_TABS) throw new Error(`Tối đa ${B.MAX_TABS} tab mỗi hồ sơ. Đóng bớt tab rồi mở lại.`);
+  const t = { id: B.tabId(), url: url || 'about:blank', title: url ? B.hostOf(url) : 'Tab mới', pinned: false, kind: 'web' };
+  const i = st.tabs.findIndex((x) => x.id === st.active);
+  st.tabs.splice(i < 0 ? st.tabs.length : i + 1, 0, t);
+  if (opts.activate !== false) st.active = t.id;
+  store.save(); sendBrowser(p);
+  return t;
+}
+
+function closeTab(p, id) {
+  const st = browserOf(p); const i = st.tabs.findIndex((t) => t.id === id);
+  if (i < 0) return false;
+  const slot = 'tab:' + id; const rec = popped[popKey(p.id, slot)];
+  if (rec) { rec.closing = true; rec.win.close(); }
+  const v = views[p.id] && views[p.id][slot];
+  if (v) { if (win && win.contentView.children.includes(v)) win.contentView.removeChildView(v); delete views[p.id][slot]; v.webContents.close(); }
+  if (slept[p.id]) delete slept[p.id][slot];
+  st.tabs.splice(i, 1);
+  if (!st.tabs.length) { const d = B.defaultState(p); st.tabs = d.tabs; st.active = d.active; }
+  if (st.active === id) st.active = (st.tabs[i] || st.tabs[i - 1] || st.tabs[0]).id;
+  store.save(); sendBrowser(p); layout();
+  return true;
+}
+
+// mở link trong Trình duyệt của hồ sơ: tab đang có đúng link thì chọn lại, không thì mở tab mới ngay sau tab đang chọn
+function openInBrowser(p, url) {
+  const st = browserOf(p);
+  let t = st.tabs.find((x) => x.url === url);
+  if (!t) t = newTab(p, url, { activate: true });
+  st.active = t.id; store.save(); sendBrowser(p);
+  const slot = 'tab:' + t.id; const rec = popped[popKey(p.id, slot)];
+  const v = views[p.id] && views[p.id][slot];
+  if (v && v.webContents.getURL() !== url) v.webContents.loadURL(url);
+  if (rec) { rec.win.show(); rec.win.focus(); return { action: 'deny' }; }
+  showService(p, 'browser');
+  return { action: 'deny' };
+}
+
+function showService(p, kind) {
+  current = { ...current, profileId: p.id, tab: kind, overlay: false };
+  sendUI('ui:select', p.id); sendUI('ui:tab', kind);
+  layout();
+}
+
+function ensureView(p, slot) {
   views[p.id] = views[p.id] || {};
-  if (views[p.id][kind]) return views[p.id][kind];
+  if (views[p.id][slot]) return views[p.id][slot];
   setupSession(p);
+  const kind = kindOfSlot(slot);
+  const bg = kind === 'slack' || kind === 'discord' || ((kind === 'trello' || kind === 'teams') && notifyOn(p, kind));
   const v = new WebContentsView({
     webPreferences: {
       partition: partitionOf(p), contextIsolation: true, nodeIntegration: false, sandbox: true,
-      backgroundThrottling: !(kind === 'slack' || kind === 'discord' || (kind === 'trello' && notifyOn(p, 'trello'))),   // app báo tin vẫn nhận khi ẩn / nằm khay
-      preload: NOTIFY_KINDS.includes(kind) ? path.join(__dirname, 'preload-web.js') : undefined,
+      backgroundThrottling: !bg,   // app báo tin vẫn nhận khi ẩn / nằm khay
+      preload: path.join(__dirname, 'preload-web.js'),   // chặn Notification của trang, app tự báo (đúng hồ sơ, đúng app)
     },
   });
   const wc = v.webContents;
   wc.__mtProfile = p.id;
   wc.__mtKind = kind;
-  wc.setWindowOpenHandler(({ url }) => routeLink(p, url, kind));
+  wc.__mtSlot = slot;
+  wc.setWindowOpenHandler(({ url }) => routeLink(p, url, slot));
+  const tabRec = () => (kind === 'browser' ? tabOfSlot(p, slot) : null);
+  const state = () => {
+    const st = { profileId: p.id, kind, slot, url: wc.getURL(), title: wc.getTitle(), canBack: wc.navigationHistory.canGoBack(), canFwd: wc.navigationHistory.canGoForward(), loading: wc.isLoading() };
+    sendUI('ui:viewState', st); sendPop(p.id, slot, 'pop:state', st);
+    const t = tabRec();
+    if (t) {
+      const url = wc.getURL(); let changed = false;
+      if (url && url !== 'about:blank' && url !== t.url) { t.url = url; changed = true; }
+      const title = wc.getTitle(); if (title && title !== t.title && !/^https?:\/\//.test(title)) { t.title = title.slice(0, 200); changed = true; }
+      if (changed) { saveSoon(); sendBrowser(p); }
+    }
+  };
   wc.on('page-title-updated', (e, title) => {
-    if (kind === 'slack' || kind === 'discord') setUnread(p.id, kind, parseUnread(title));
-    else if (kind === 'google' && /^https:\/\/mail\.google\.com\//.test(wc.getURL())) setUnread(p.id, 'google', parseGmailTitle(title));   // tab đang ở Drive thì giữ số của feed Gmail
+    if (kind === 'slack' || kind === 'discord' || kind === 'teams') setUnread(p.id, kind, parseUnread(title));
+    else if (kind === 'browser' && B.isGmail(wc.getURL())) setUnread(p.id, 'google', parseGmailTitle(title));   // tab đang ở Drive thì giữ số của feed Gmail
+    state();
   });
-  wc.on('did-finish-load', () => sendUI('ui:viewState', { profileId: p.id, kind, url: wc.getURL(), title: wc.getTitle() }));
-  wc.on('did-navigate', () => sendUI('ui:viewState', { profileId: p.id, kind, url: wc.getURL(), title: wc.getTitle() }));
+  wc.on('page-favicon-updated', (e, icons) => { const t = tabRec(); const ic = (icons || []).find((u) => /^https:\/\//.test(u)); if (t && ic && t.icon !== ic) { t.icon = ic.slice(0, 500); saveSoon(); sendBrowser(p); } });
+  for (const ev of ['did-finish-load', 'did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading']) wc.on(ev, state);
   wc.on('context-menu', (e, params) => contextMenu(p, wc, params));
   wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    const mod = input.control || input.meta; const key = String(input.key).toLowerCase();
     // Ctrl/Cmd + Shift + E: translate the selected text to English
-    if (input.type === 'keyDown' && input.shift && (input.control || input.meta) && String(input.key).toLowerCase() === 'e') {
+    if (input.shift && mod && key === 'e') {
       e.preventDefault();
       wc.executeJavaScript(`(() => { const a = document.activeElement; let s = String(getSelection());
         if (!s && a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT')) s = a.value.slice(a.selectionStart, a.selectionEnd);
         return { s, ed: !!(a && (a.isContentEditable || a.tagName === 'TEXTAREA' || a.tagName === 'INPUT')) }; })()`, true)
         .then((r) => { if (r && r.s && r.s.trim()) doTranslate(p, wc, r.s, 'en', r.ed); }).catch(() => {});
+      return;
     }
+    if (popped[popKey(p.id, slot)] || !mod || input.alt) return;   // phím tắt của cửa sổ chính chỉ chạy khi trang nằm trong cửa sổ chính
+    // Ctrl/Cmd + 1…9: đổi hồ sơ (như khi con trỏ ở khung app). Ctrl+K giữ cho trang (Slack/Discord dùng để tìm kênh).
+    if (!input.shift && /^[1-9]$/.test(key)) { e.preventDefault(); sendUI('ui:key', { k: 'profile', n: +key }); return; }
+    if (kind === 'browser' && !input.shift && (key === 't' || key === 'w' || key === 'l')) { e.preventDefault(); sendUI('ui:key', { k: 'tab-' + key }); }
   });
-  const back = slept[p.id] && slept[p.id][kind];
-  if (back) delete slept[p.id][kind];
-  wc.loadURL(back || homeOf(p, kind));
-  views[p.id][kind] = v;
-  seen(p.id, kind);
+  const back = slept[p.id] && slept[p.id][slot];
+  if (back) delete slept[p.id][slot];
+  const t = tabRec();
+  wc.loadURL(back || (t ? (t.url === 'about:blank' ? 'about:blank' : withAuthUser(t.url, p)) : homeOf(p, slot))).catch(() => {});
+  views[p.id][slot] = v;
+  seen(p.id, slot);
+  if (kind === 'browser') sendBrowser(p);
   return v;
 }
 
 // ------------------------------------------------------------------ ngủ app không dùng (2.7.1)
 // Mỗi app web là một trình duyệt riêng (150–300 MB). App nào không hiện trên màn hình quá N phút, không bật báo tin và không
 // đang phát tiếng (gọi thoại/huddle) thì đóng hẳn; bấm vào lại thì mở lại đúng trang cũ. N = Cài đặt → "Ngủ app" (0 = tắt).
-const lastSeen = {};   // profileId -> { kind: ms }
-const slept = {};      // profileId -> { kind: url lúc ngủ }
-function seen(pid, kind) { (lastSeen[pid] = lastSeen[pid] || {})[kind] = Date.now(); }
+// 3.0: tab trình duyệt ngủ như một app; view đang tách ra cửa sổ riêng thì không bao giờ ngủ.
+const lastSeen = {};   // profileId -> { slot: ms }
+const slept = {};      // profileId -> { slot: url lúc ngủ }
+function seen(pid, slot) { (lastSeen[pid] = lastSeen[pid] || {})[slot] = Date.now(); }
 function sleepMinutes() { const m = store.cfg.settings.sleepMin; return typeof m === 'number' ? m : 10; }
 function sleepIdle(now = Date.now()) {
   const min = sleepMinutes(); if (!min) return [];
   const cv = win && win.contentView; const done = [];
   for (const pid of Object.keys(views)) {
     const p = profile(pid); if (!p) continue;
-    for (const k of WEB_KINDS) {
-      const v = views[pid][k]; if (!v) continue;
+    for (const slot of Object.keys(views[pid])) {
+      const v = views[pid][slot]; if (!v) continue;
+      const kind = kindOfSlot(slot);
       if (cv && cv.children.includes(v)) continue;                       // đang hiện
-      if (current.profileId === pid && current.tab === k) continue;      // đang chọn (vd bảng hồ sơ đang mở đè lên)
-      if (k !== 'google' && notifyOn(p, k)) continue;                    // app báo tin phải chạy ngầm (Gmail báo tin bằng feed nên ngủ được)
-      if (now - ((lastSeen[pid] || {})[k] || 0) < min * 60000) continue;
+      if (popped[popKey(pid, slot)]) continue;                           // đang ở cửa sổ riêng
+      if (current.profileId === pid && slotOf(p, current.tab) === slot) continue;   // đang chọn (vd hộp thoại đang đè lên)
+      if (kind !== 'browser' && notifyOn(p, kind)) continue;             // app báo tin phải chạy ngầm (Gmail báo tin bằng feed nên ngủ được)
+      if (now - ((lastSeen[pid] || {})[slot] || 0) < min * 60000) continue;
       const wc = v.webContents;
       if (wc.isCurrentlyAudible()) continue;                             // đang gọi / phát nhạc
       const url = wc.getURL();
-      (slept[pid] = slept[pid] || {})[k] = url && url !== 'about:blank' ? url : '';
-      delete views[pid][k]; wc.close();
-      if (k === 'slack' || k === 'discord') { const u = unread[pid]; if (u) delete u[k]; }   // ngủ rồi thì số trên tiêu đề không còn đúng
-      done.push(`${pid}:${k}`);
+      (slept[pid] = slept[pid] || {})[slot] = url && url !== 'about:blank' ? url : '';
+      delete views[pid][slot]; wc.close();
+      if (kind === 'slack' || kind === 'discord' || kind === 'teams') { const u = unread[pid]; if (u) delete u[kind]; }   // ngủ rồi thì số trên tiêu đề không còn đúng
+      if (kind === 'browser') sendBrowser(p);
+      done.push(`${pid}:${slot}`);
     }
   }
   if (done.length) refreshBadge();
@@ -258,42 +386,122 @@ function popupInProfile(p) {
   return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: iconPath('icon.png'), webPreferences: { partition: partitionOf(p), sandbox: true, contextIsolation: true } } };
 }
 
-function openInTab(p, kind, url) {
+function openInService(p, kind, url) {
   const v = ensureView(p, kind);
   v.webContents.loadURL(url);
-  current = { ...current, profileId: p.id, tab: kind, overlay: false };
-  sendUI('ui:select', p.id); sendUI('ui:tab', kind);
-  layout();
+  const rec = popped[popKey(p.id, kind)];
+  if (rec) { rec.win.show(); rec.win.focus(); return { action: 'deny' }; }
+  showService(p, kind);
   return { action: 'deny' };
 }
 
-function routeLink(p, url, fromKind) {
-  // sign-in popups ("Continue with Google" on Trello...) must stay a popup of the same session
-  if (fromKind !== 'google' && LOGIN_RE.test(url)) return popupInProfile(p);
-  if (TRELLO_RE.test(url)) {
-    if (fromKind === 'trello') return popupInProfile(p);
-    return openInTab(p, 'trello', url);
+function routeLink(p, url, fromSlot) {
+  const fromKind = kindOfSlot(fromSlot || '');
+  // sign-in popups ("Continue with Google" on Trello, Microsoft login of Teams...) must stay a popup of the same session
+  if (LOGIN_RE.test(url)) return popupInProfile(p);
+  if (TRELLO_RE.test(url)) return fromKind === 'trello' ? popupInProfile(p) : openInService(p, 'trello', url);
+  // trong Discord: cửa sổ phụ (đăng nhập, gọi video) dùng chung phiên; từ app khác: mở vào Discord của hồ sơ này
+  if (DISCORD_RE.test(url)) return fromKind === 'discord' ? popupInProfile(p) : openInService(p, 'discord', url);
+  if (TEAMS_RE.test(url)) {
+    if (fromKind === 'teams') return popupInProfile(p);
+    if (p.teams) return openInService(p, 'teams', url);
   }
-  if (DISCORD_RE.test(url)) {
-    // trong Discord: cửa sổ phụ (đăng nhập, gọi video) dùng chung phiên; từ tab khác: mở vào tab Discord của hồ sơ này
-    if (fromKind === 'discord') return popupInProfile(p);
-    return openInTab(p, 'discord', url);
-  }
-  if (GOOGLE_RE.test(url)) {
-    const g = ensureView(p, 'google');
-    g.webContents.loadURL(withAuthUser(url, p));
-    current = { ...current, profileId: p.id, tab: 'google' };
-    sendUI('ui:select', p.id); sendUI('ui:tab', 'google');
-    layout();
-    return { action: 'deny' };
-  }
-  if (SLACK_RE.test(url)) {
-    // huddles, file previews... open in a window that shares this profile's session
-    return popupInProfile(p);
-  }
-  // 2.7.0: link khác (Google Form rút gọn, web bất kỳ…) mở ngay trong app, ở tab Web của hồ sơ, dùng chung phiên đăng nhập
-  if (/^https?:\/\//i.test(url)) return openInTab(p, 'web', url);
+  // huddles, file previews... open in a window that shares this profile's session
+  if (SLACK_RE.test(url)) return popupInProfile(p);
+  // 3.0: Drive/Docs/Gmail và mọi link web khác mở thành tab trong Trình duyệt của hồ sơ (cùng phiên đăng nhập)
+  if (GOOGLE_RE.test(url)) return openInBrowser(p, withAuthUser(url, p));
+  if (/^https?:\/\//i.test(url)) return openInBrowser(p, url);
   return { action: 'deny' };
+}
+
+// ------------------------------------------------------------------ pop-out windows (3.0)
+// Mỗi dịch vụ / tab trình duyệt tách được ra cửa sổ riêng: cùng webContents (trang không tải lại), cùng phiên đăng nhập.
+// Đóng cửa sổ đó thì view quay về cửa sổ chính. Vị trí cửa sổ nhớ theo hồ sơ + dịch vụ (tab: theo tab, rồi theo hồ sơ).
+const popped = {};   // 'pid|slot' -> { win, pid, slot, panel }
+function popKey(pid, slot) { return pid + '|' + slot; }
+function hostWindowOf(wc) {
+  const rec = popped[popKey(wc.__mtProfile, wc.__mtSlot)];
+  return rec ? rec.win : win;
+}
+function sendPop(pid, slot, ch, data) { const rec = popped[popKey(pid, slot)]; if (rec && !rec.win.isDestroyed()) rec.win.webContents.send(ch, data); }
+function poppedList() { return Object.values(popped).map((r) => ({ profileId: r.pid, slot: r.slot, kind: kindOfSlot(r.slot) })); }
+function popTitle(p, slot) {
+  const kind = kindOfSlot(slot); const t = kind === 'browser' ? tabOfSlot(p, slot) : null;
+  return `${t ? (t.title || B.hostOf(t.url)) : KIND_LABEL[kind]} · ${p.name} — ${APP_NAME}`;
+}
+function popLayout(rec) {
+  if (!rec || rec.win.isDestroyed()) return;
+  const v = views[rec.pid] && views[rec.pid][rec.slot]; if (!v) return;
+  const [w, h] = rec.win.getContentSize();
+  v.setBounds({ x: 0, y: POPBAR, width: Math.max(100, w), height: Math.max(100, h - POPBAR - (rec.panel || 0)) });
+}
+function popBounds(pid, slot, at) {
+  const kind = kindOfSlot(slot);
+  const saved = store.cfg.popouts[popKey(pid, slot)] || store.cfg.popouts[popKey(pid, kind)];
+  let b = saved ? { ...saved } : { width: 1100, height: 760 };
+  if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) b = { ...b, x: Math.round(at.x - 120), y: Math.round(at.y - 16) };
+  // cửa sổ phải nằm trong một màn hình đang cắm (màn hình phụ đã rút ra thì đưa về màn hình chính)
+  if (b.x !== undefined) {
+    const d = screen.getDisplayMatching({ x: b.x, y: b.y, width: b.width, height: b.height }).workArea;
+    const inside = b.x < d.x + d.width - 80 && b.x + b.width > d.x + 80 && b.y >= d.y - 10 && b.y < d.y + d.height - 60;
+    if (!inside) { delete b.x; delete b.y; }
+  }
+  return b;
+}
+
+function popOut(pid, slot, at) {
+  const p = profile(pid); if (!p) throw new Error('Không có hồ sơ này.');
+  if (!slot) throw new Error('Không có gì để tách.');
+  const key = popKey(pid, slot);
+  if (popped[key]) { popped[key].win.show(); popped[key].win.focus(); return true; }
+  const kind = kindOfSlot(slot);
+  if (kind === 'browser' && !tabOfSlot(p, slot)) throw new Error('Tab này đã đóng.');
+  if (kind !== 'browser' && !hasService(p, kind)) throw new Error('Hồ sơ chưa bật dịch vụ này.');
+  const v = ensureView(p, slot);
+  if (win && win.contentView.children.includes(v)) win.contentView.removeChildView(v);
+  const pw = new BrowserWindow({
+    ...popBounds(pid, slot, at), minWidth: 480, minHeight: 360, show: false, title: popTitle(p, slot), icon: iconPath('icon.png'), backgroundColor: bgColor(),
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload-pop.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  pw.setMenuBarVisibility(false);
+  const rec = { win: pw, pid, slot, panel: 0 };
+  popped[key] = rec;
+  pw.loadFile(path.join(__dirname, 'ui', 'popout.html'), { query: { os: process.platform } });
+  pw.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  pw.contentView.addChildView(v);
+  popLayout(rec);
+  pw.once('ready-to-show', () => { pw.show(); v.webContents.focus(); });
+  const remember = () => { if (!pw.isDestroyed() && !pw.isMinimized() && !pw.isFullScreen()) { const b = pw.getBounds(); store.cfg.popouts[key] = b; store.cfg.popouts[popKey(pid, kind)] = b; saveSoon(); } };
+  pw.on('resize', () => { popLayout(rec); remember(); });
+  pw.on('move', remember);
+  pw.on('focus', () => {
+    seen(pid, slot);
+    if (kind !== 'browser') markRead(pid, kind);
+    else if (B.isGmail(v.webContents.getURL())) markRead(pid, 'google');
+  });
+  pw.on('close', () => {
+    // gắn view về cửa sổ chính TRƯỚC khi cửa sổ huỷ (không để webContents bị huỷ theo → trang không tải lại)
+    remember();
+    try { if (!pw.isDestroyed() && pw.contentView.children.includes(v)) pw.contentView.removeChildView(v); } catch (_) { /* đã gỡ */ }
+    delete popped[key];
+    if (!rec.closing) { sendUI('ui:popped', poppedList()); if (kind === 'browser') sendBrowser(p); layout(); }
+  });
+  sendUI('ui:popped', poppedList()); if (kind === 'browser') sendBrowser(p);
+  layout();
+  return true;
+}
+
+function dock(key, show) {
+  const rec = popped[key]; if (!rec) return false;
+  const p = profile(rec.pid); const kind = kindOfSlot(rec.slot);
+  rec.win.close();   // 'close' gắn view lại vào cửa sổ chính
+  if (show && p) {
+    if (kind === 'browser') { browserOf(p).active = rec.slot.slice(4); store.save(); sendBrowser(p); }
+    showService(p, kind); showWindow();
+    const v = views[p.id] && views[p.id][rec.slot]; if (v) v.webContents.focus();
+  }
+  return true;
 }
 
 // ------------------------------------------------------------------ right-click menu + translation
@@ -310,7 +518,8 @@ function contextMenu(p, wc, params) {
     items.push({ type: 'separator' });
   }
   if (params.linkURL) {
-    items.push({ label: 'Mở link bằng trình duyệt', click: () => shell.openExternal(params.linkURL) });
+    if (/^https?:\/\//i.test(params.linkURL)) items.push({ label: 'Mở link trong tab mới (Trình duyệt của hồ sơ)', click: () => openInBrowser(p, params.linkURL) });
+    items.push({ label: 'Mở link bằng trình duyệt ngoài', click: () => shell.openExternal(params.linkURL) });
     items.push({ label: 'Copy link', click: () => require('electron').clipboard.writeText(params.linkURL) });
     items.push({ type: 'separator' });
   }
@@ -318,27 +527,33 @@ function contextMenu(p, wc, params) {
   items.push({ label: 'Copy', role: 'copy', enabled: !!sel });
   if (params.isEditable) items.push({ label: 'Dán', role: 'paste' });
   items.push({ label: 'Chọn tất cả', role: 'selectAll' });
-  Menu.buildFromTemplate(items).popup({ window: win });
+  const slot = wc.__mtSlot;
+  if (slot && !popped[popKey(p.id, slot)]) items.push({ type: 'separator' }, { label: 'Tách ra cửa sổ riêng', click: () => { try { popOut(p.id, slot); } catch (_) { /* tab đã đóng */ } } });
+  Menu.buildFromTemplate(items).popup({ window: hostWindowOf(wc) });
 }
 
 let lastTr = null;   // { wc, text, editable, profileId }
 function doTranslate(p, wc, text, to, editable) {
   lastTr = { wc, text, editable: !!editable, profileId: p.id };
-  sendUI('ui:translate', { state: 'loading', profileId: p.id, source: text.slice(0, 4500), to, editable: !!editable });
+  // trang đang ở cửa sổ riêng: bản dịch hiện ngay trong cửa sổ đó (không kéo cửa sổ chính lên)
+  const rec = popped[popKey(wc.__mtProfile, wc.__mtSlot)];
+  const send = (d) => (rec && !rec.win.isDestroyed() ? rec.win.webContents.send('pop:translate', d) : sendUI('ui:translate', d));
+  send({ state: 'loading', profileId: p.id, source: text.slice(0, 4500), to, editable: !!editable });
   translate(text, to).then((r) => {
     lastTr.result = r.text;
-    sendUI('ui:translate', { state: 'done', profileId: p.id, source: r.source, text: r.text, from: r.from, to, editable: !!editable });
-  }).catch((e) => sendUI('ui:translate', { state: 'error', profileId: p.id, source: text, to, error: e.message, editable: !!editable }));
+    send({ state: 'done', profileId: p.id, source: r.source, text: r.text, from: r.from, to, editable: !!editable });
+  }).catch((e) => send({ state: 'error', profileId: p.id, source: text, to, error: e.message, editable: !!editable }));
 }
 
 function destroyViews(pid) {
+  for (const key of Object.keys(popped)) if (popped[key].pid === pid) { popped[key].closing = true; popped[key].win.close(); }
   const vs = views[pid];
   if (!vs) return;
-  for (const k of WEB_KINDS) {
-    const v = vs[k];
+  for (const v of Object.values(vs)) {
     if (v) { if (win && win.contentView.children.includes(v)) win.contentView.removeChildView(v); v.webContents.close(); }
   }
   delete views[pid];
+  sendUI('ui:popped', poppedList());
 }
 
 // ------------------------------------------------------------------ unread + notifications
@@ -371,7 +586,7 @@ function badgeTable() {
   const out = {};
   for (const p of store.cfg.profiles) {
     const row = { total: 0, dot: false };
-    for (const k of NOTIFY_KINDS) { const c = countOf(p.id, k); row[k] = c; row.total += c.n; row.dot = row.dot || c.dot; }
+    for (const k of NOTIFY_KINDS) { const c = (k === 'teams' && !p.teams) ? { n: 0, dot: false } : countOf(p.id, k); row[k] = c; row.total += c.n; row.dot = row.dot || c.dot; }
     out[p.id] = row;
   }
   return out;
@@ -386,7 +601,7 @@ function refreshBadge() {
     win.setOverlayIcon(total || dot ? nativeImage.createFromPath(iconPath('badge.png')) : null, total ? `${total} tin chưa đọc` : '');
   }
   if (tray) { tray.setToolTip(total ? `${APP_NAME}: ${total} tin chưa đọc` : APP_NAME); updateTrayMenu(); }
-  sendUI('ui:badges', { badges: table, news: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, newCount(p.id)])) });
+  sendUI('ui:badges', { badges: table, news: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, newCount(p.id)])), inbox: events.filter((e) => !e.read).length });
 }
 
 function notify(title, body, onClick) {
@@ -396,12 +611,33 @@ function notify(title, body, onClick) {
   n.show();
 }
 
+function markRead(pid, kind) {
+  let changed = false;
+  events.forEach((e) => { if (e.p === pid && (e.k || 'slack') === kind && !e.read) { e.read = true; changed = true; } });
+  if (changed) refreshBadge();
+  return changed;
+}
+
+// mở một app của hồ sơ từ thông báo / Hộp thư: Gmail = tab Gmail trong Trình duyệt; view đang ở cửa sổ riêng thì đưa cửa sổ đó lên
 function openApp(pid, kind) {
+  const p = profile(pid); if (!p) return;
+  if (kind === 'google') {
+    const st = browserOf(p); let t = st.tabs.find((x) => x.kind === 'gmail') || st.tabs.find((x) => B.isGmail(x.url));
+    if (!t) t = newTab(p, B.gmailUrl(p));
+    st.active = t.id; store.save(); sendBrowser(p);
+    const rec = popped[popKey(pid, 'tab:' + t.id)];
+    if (rec) { rec.win.show(); rec.win.focus(); return; }
+    current = { ...current, profileId: pid, tab: 'browser', overlay: false };
+    showWindow(pid); sendUI('ui:tab', 'browser'); layout(); refreshBadge();
+    return;
+  }
+  const rec = popped[popKey(pid, kind)];
+  if (rec) { rec.win.show(); rec.win.focus(); markRead(pid, kind); return; }
   current = { ...current, profileId: pid, tab: kind, overlay: false };
   showWindow(pid); sendUI('ui:tab', kind); layout(); refreshBadge();
 }
 
-// tin mới của một app trong một hồ sơ: ghi vào danh sách Tin mới + hiện thông báo hệ điều hành (nếu app đó đang bật báo tin)
+// tin mới của một app trong một hồ sơ: ghi vào Hộp thư chung + hiện thông báo hệ điều hành (nếu app đó đang bật báo tin)
 function pushEvent(pid, kind, t, b) {
   const p = profile(pid);
   if (!p) return null;
@@ -409,7 +645,10 @@ function pushEvent(pid, kind, t, b) {
   events.unshift(ev); events.length = Math.min(events.length, 500);
   refreshBadge();
   sendUI('ui:event', ev);
-  const looking = win && win.isVisible() && win.isFocused() && current.profileId === pid && current.tab === kind && !current.overlay;
+  const svc = kind === 'google' ? 'browser' : kind;
+  const slot = slotOf(p, svc); const rec = slot && popped[popKey(pid, slot)];
+  const looking = (rec && rec.win.isVisible() && rec.win.isFocused() && (kind !== 'google' || B.isGmail(views[pid] && views[pid][slot] ? views[pid][slot].webContents.getURL() : '')))
+    || (win && win.isVisible() && win.isFocused() && current.profileId === pid && current.tab === svc && !current.overlay && (kind !== 'google' || B.isGmail((tabOfSlot(p, slot || '') || {}).url)));
   if (notifyOn(p, kind) && !looking) {
     notify(`${p.name} · ${KIND_LABEL[kind] || kind}${ev.t ? ' · ' + ev.t : ''}`, ev.b, () => { ev.read = true; openApp(pid, kind); });
   }
@@ -417,9 +656,10 @@ function pushEvent(pid, kind, t, b) {
 }
 
 ipcMain.on('web:notify', (e, data) => {
-  const kind = e.sender.__mtKind;
+  let kind = e.sender.__mtKind;
+  // trình duyệt: chỉ tab Gmail báo tin (web bất kỳ không được đẩy tin vào Hộp thư)
+  if (kind === 'browser') { if (!B.isGmail(e.sender.getURL())) return; kind = 'google'; }
   if (!data || !NOTIFY_KINDS.includes(kind)) return;
-  // Gmail trong tab Google tự báo tin thì thôi không báo lại từ feed (gmailPoll bỏ qua mail đã thấy)
   pushEvent(e.sender.__mtProfile, kind, data.t, data.b);
 });
 
@@ -441,6 +681,9 @@ function gmailFeedUrl(p) {
   if (process.env.METATOOLS_GMAIL_FEED) return process.env.METATOOLS_GMAIL_FEED.replace('{gmail}', encodeURIComponent(p.gmail || '0'));   // tests
   return `https://mail.google.com/mail/u/${p.gmail ? encodeURIComponent(p.gmail) : '0'}/feed/atom`;
 }
+function gmailOpenIn(pid) {   // một tab Gmail của hồ sơ đang chạy: trang tự báo tin
+  return Object.entries(views[pid] || {}).some(([slot, v]) => kindOfSlot(slot) === 'browser' && B.isGmail(v.webContents.getURL()));
+}
 async function gmailPoll(p) {
   try {
     const r = await setupSession(p).fetch(gmailFeedUrl(p), { credentials: 'include', redirect: 'manual', cache: 'no-store' });
@@ -448,12 +691,11 @@ async function gmailPoll(p) {
     const f = parseGmailFeed(await r.text());
     if (f.count === null) return;
     setUnread(p.id, 'google', f.count);
-    const first = !gmailSeen[p.id]; const seen = gmailSeen[p.id] = gmailSeen[p.id] || new Set();
-    const gv = views[p.id] && views[p.id].google;
-    const gmailOpen = gv && /^https:\/\/mail\.google\.com\//.test(gv.webContents.getURL());   // Gmail đang mở trong tab: trang tự báo
+    const first = !gmailSeen[p.id]; const seenIds = gmailSeen[p.id] = gmailSeen[p.id] || new Set();
+    const gmailOpen = gmailOpenIn(p.id);
     for (const e of f.entries.slice().reverse()) {
-      if (!e.id || seen.has(e.id)) continue;
-      seen.add(e.id);
+      if (!e.id || seenIds.has(e.id)) continue;
+      seenIds.add(e.id);
       if (!first && !gmailOpen) pushEvent(p.id, 'google', e.from ? `${e.from}: ${e.title}` : e.title, e.summary);
     }
   } catch (_) { /* mất mạng / chưa đăng nhập: lần sau thử lại */ }
@@ -461,6 +703,9 @@ async function gmailPoll(p) {
 function gmailPollAll() {
   for (const p of store.cfg.profiles) if (p.notify !== false && (p.gmail || notifyOn(p, 'google'))) gmailPoll(p);
 }
+
+// chạy ngầm các app đang bật báo tin (Slack, Trello, Discord, Teams) để tin tới mà không phải mở từng cái; Gmail đọc qua feed
+function warmUp(p) { for (const k of ['slack', 'trello', 'discord', 'teams']) if (notifyOn(p, k)) ensureView(p, k); }
 
 // ------------------------------------------------------------------ tray
 function updateTrayMenu() {
@@ -487,7 +732,7 @@ function createTray() {
 }
 
 // ------------------------------------------------------------------ IPC: app + profiles
-const PROFILE_FIELDS = ['name', 'color', 'slackUrl', 'gmail', 'trelloUrl', 'discordUrl', 'notify', 'notifyApps', 'logo'];
+const PROFILE_FIELDS = ['name', 'color', 'slackUrl', 'gmail', 'trelloUrl', 'discordUrl', 'teams', 'teamsUrl', 'startPages', 'notify', 'notifyApps', 'logo'];
 
 // profile logo: a small square picture the UI already cropped/resized (data URL). Anything else is dropped.
 const LOGO_MAX = 400 * 1024;
@@ -516,6 +761,15 @@ function cleanDiscordUrl(u) {
   return u;
 }
 
+function cleanTeamsUrl(u) {
+  u = (u || '').trim();
+  if (!u) return '';
+  if (!/^https?:\/\//.test(u)) u = 'https://' + u;
+  u = u.replace(/^http:/, 'https:');
+  if (!TEAMS_RE.test(u.endsWith('/') ? u : u + '/')) throw new Error('Địa chỉ Teams phải dạng https://teams.microsoft.com/...');
+  return u;
+}
+
 function cleanSlackUrl(u) {
   u = (u || '').trim();
   if (!u) return '';
@@ -528,8 +782,9 @@ function publicState() {
   return {
     version: BOOT.version, shellVersion: BOOT.shellVersion, platform: process.platform,
     profiles: store.cfg.profiles, projects: store.cfg.projects, projSync: store.cfg.projSync, current, badges: badgeTable(),
-    news: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, newCount(p.id)])),
-    settings: { openAtLogin: app.getLoginItemSettings().openAtLogin, autoUpdate: store.cfg.settings.autoUpdate !== false, sleepMin: sleepMinutes() },
+    news: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, newCount(p.id)])), inbox: events.filter((e) => !e.read).length,
+    browser: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, browserPublic(p)])), popped: poppedList(),
+    settings: { openAtLogin: app.getLoginItemSettings().openAtLogin, autoUpdate: store.cfg.settings.autoUpdate !== false, sleepMin: sleepMinutes(), theme: themeSetting() },
     update: updPublic(),
   };
 }
@@ -537,15 +792,71 @@ function publicState() {
 const handlers = {
   'app:state': () => publicState(),
   'app:show': (a) => {
-    current = { profileId: a.profileId ?? current.profileId, tab: a.tab || current.tab, overlay: !!a.overlay };
-    if (a.markRead && current.profileId && NOTIFY_KINDS.includes(current.tab) && win && win.isVisible()) {
-      // the user opened this app of this profile: its notifications count as read
-      let changed = false;
-      events.forEach((e) => { if (e.p === current.profileId && (e.k || 'slack') === current.tab && !e.read) { e.read = true; changed = true; } });
-      if (changed) refreshBadge();
+    let tab = a.tab || current.tab; if (tab === 'google' || tab === 'web') tab = 'browser';   // tên tab cũ (≤ 2.8)
+    current = { ...current, profileId: a.profileId ?? current.profileId, tab, overlay: !!a.overlay };
+    if (a.markRead && current.profileId && win && win.isVisible()) {
+      // the user opened this app of this profile: its notifications count as read (Gmail: when the Gmail tab is the one shown)
+      const p = profile(current.profileId);
+      if (NOTIFY_KINDS.includes(tab)) markRead(current.profileId, tab);
+      else if (tab === 'browser' && p && B.isGmail((tabOfSlot(p, slotOf(p, 'browser') || '') || {}).url)) markRead(current.profileId, 'google');
     }
     layout(!!a.focus && win && win.isFocused());
     return true;
+  },
+  // ---- trình duyệt có tab (3.0)
+  'br:state': (a) => { const p = profile(a.profileId); return p ? browserPublic(p) : null; },
+  'br:new': (a) => {
+    const p = profile(a.profileId); if (!p) throw new Error('Không có hồ sơ này.');
+    const url = a.url ? B.normalizeAddress(a.url) : 'about:blank';
+    const t = newTab(p, url); current = { ...current, profileId: p.id, tab: 'browser' }; layout(true);
+    return t;
+  },
+  'br:activate': (a) => {
+    const p = profile(a.profileId); if (!p) return false;
+    const st = browserOf(p); if (!st.tabs.some((t) => t.id === a.id)) return false;
+    st.active = a.id; saveSoon(); sendBrowser(p);
+    const rec = popped[popKey(p.id, 'tab:' + a.id)];
+    if (rec) { rec.win.show(); rec.win.focus(); return true; }
+    current = { ...current, profileId: p.id, tab: 'browser' }; layout(true);
+    return true;
+  },
+  'br:close': (a) => { const p = profile(a.profileId); return p ? closeTab(p, a.id) : false; },
+  'br:move': (a) => {
+    const p = profile(a.profileId); if (!p) return false;
+    const st = browserOf(p); const i = st.tabs.findIndex((t) => t.id === a.id); const j = Math.max(0, Math.min(st.tabs.length - 1, Number(a.to)));
+    if (i < 0 || !Number.isInteger(j)) return false;
+    const [t] = st.tabs.splice(i, 1); st.tabs.splice(j, 0, t); store.save(); sendBrowser(p); return true;
+  },
+  'br:pin': (a) => { const p = profile(a.profileId); const t = p && browserOf(p).tabs.find((x) => x.id === a.id); if (!t) return false; t.pinned = !!a.on; store.save(); sendBrowser(p); return true; },
+  'br:go': (a) => {
+    const p = profile(a.profileId); if (!p) return false;
+    const url = B.normalizeAddress(a.url); if (!url) return false;
+    const st = browserOf(p); const t = st.tabs.find((x) => x.id === (a.id || st.active)); if (!t) return false;
+    const v = ensureView(p, 'tab:' + t.id); v.webContents.loadURL(url === 'about:blank' ? url : withAuthUser(url, p)).catch(() => {});
+    t.url = url; saveSoon(); layout(true);
+    return url;
+  },
+  // ---- tách cửa sổ (3.0)
+  'pop:out': (a) => {
+    const p = profile(a.profileId); if (!p) throw new Error('Không có hồ sơ này.');
+    const slot = a.slot || slotOf(p, a.kind || current.tab);
+    popOut(p.id, slot, a.at);
+    return poppedList();
+  },
+  'pop:dock': (a) => dock(popKey(a.profileId, a.slot), a.show !== false),
+  'pop:focus': (a) => { const rec = popped[popKey(a.profileId, a.slot)]; if (!rec) return false; rec.win.show(); rec.win.focus(); return true; },
+  'app:setTheme': (a) => {
+    const t = ['light', 'dark'].includes(a.theme) ? a.theme : ''; store.cfg.settings.theme = t; store.save(); applyTheme();
+    for (const r of Object.values(popped)) if (!r.win.isDestroyed()) r.win.webContents.send('pop:state', { reload: true });
+    return t;
+  },
+  // bật/tắt báo tin từng app của một hồ sơ (Cài đặt › Thông báo) mà không phải lưu lại cả hồ sơ
+  'prof:notify': (a) => {
+    const p = profile(a.id); if (!p) throw new Error('Không có hồ sơ này.');
+    if (a.app === undefined) p.notify = !!a.on;
+    else if (NOTIFY_KINDS.includes(a.app)) p.notifyApps = { ...(p.notifyApps || {}), [a.app]: !!a.on };
+    store.save(); refreshBadge(); warmUp(p); if (notifyOn(p, 'google')) gmailPoll(p);
+    return p;
   },
   // bảng hồ sơ (di chuột vào nút Hồ sơ) trượt ra: web view là lớp nằm TRÊN giao diện HTML nên bảng không đè lên được.
   // 2.6.0 đẩy web view sang phải → trang bị co lại rồi giãn ra mỗi lần rê chuột (sếp thấy khó chịu). 2.7.0: chụp ảnh trang,
@@ -562,11 +873,15 @@ const handlers = {
     if (current.peek) return true;
     const v = shownView();
     if (v) {
-      try {
-        const img = await v.webContents.capturePage();
-        if (seq !== peekSeq) return true;   // bảng đã đóng trong lúc chụp
-        sendUI('ui:freeze', { src: 'data:image/jpeg;base64,' + img.toJPEG(85).toString('base64'), bounds: v.getBounds() });
-      } catch (_) { /* chụp lỗi: vẫn mở bảng, chỉ thiếu ảnh nền */ }
+      for (let i = 0; i < 2; i++) {   // chụp đôi khi lỗi thoáng qua (GPU bận): thử lại 1 lần
+        try {
+          const img = await v.webContents.capturePage();
+          if (seq !== peekSeq) return true;   // bảng đã đóng trong lúc chụp
+          if (img.isEmpty()) break;            // trang chưa vẽ gì: khỏi ảnh nền
+          sendUI('ui:freeze', { src: 'data:image/jpeg;base64,' + img.toJPEG(85).toString('base64'), bounds: v.getBounds() });
+          break;
+        } catch (e) { console.log('[peek] capture failed:', e.message); }   // chụp lỗi: vẫn mở bảng, chỉ thiếu ảnh nền
+      }
     }
     if (seq !== peekSeq) return true;
     current.peek = 1; layout();
@@ -611,11 +926,16 @@ const handlers = {
   },
   'app:nav': (a) => {
     const p = profile(a.profileId); if (!p) return false;
-    const v = ensureView(p, a.kind); const wc = v.webContents;
+    let kind = a.kind; if (kind === 'google' || kind === 'web') kind = 'browser';
+    const slot = a.slot || slotOf(p, kind); if (!slot) return false;
+    const v = ensureView(p, slot); const wc = v.webContents;
     if (a.action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+    else if (a.action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
     else if (a.action === 'reload') wc.reload();
-    else if (a.action === 'home') wc.loadURL(homeOf(p, a.kind));
-    else if (a.action === 'external') shell.openExternal(wc.getURL());
+    else if (a.action === 'home') {
+      const t = kindOfSlot(slot) === 'browser' ? tabOfSlot(p, slot) : null;
+      wc.loadURL(t ? (t.kind === 'gmail' ? B.gmailUrl(p) : t.kind === 'start' ? t.url : googleHome(p)) : homeOf(p, slot));
+    } else if (a.action === 'external') { const u = wc.getURL(); if (/^https?:\/\//.test(u)) shell.openExternal(u); }
     return true;
   },
   'prof:save': (a) => {
@@ -624,23 +944,38 @@ const handlers = {
     if (!name) throw new Error('Đặt tên cho hồ sơ (ví dụ: Công ty, Khách A).');
     const gmail = String(d.gmail || '').trim();
     if (gmail && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(gmail)) throw new Error('Gmail không hợp lệ.');
+    const old = d.id && profile(d.id);
+    // trường không gửi lên (form cũ / test) thì giữ giá trị đang có, không xoá
+    const keep = (k, def) => (d[k] === undefined && old ? old[k] : (d[k] === undefined ? def : d[k]));
     const vals = { name, color: d.color || '#7c4dff', slackUrl: cleanSlackUrl(d.slackUrl), gmail, trelloUrl: cleanTrelloUrl(d.trelloUrl), discordUrl: cleanDiscordUrl(d.discordUrl), notify: d.notify !== false, logo: cleanLogo(d.logo),
+      teams: !!keep('teams', false), teamsUrl: cleanTeamsUrl(keep('teamsUrl', '')), startPages: B.cleanStartPages(keep('startPages', [])),
       notifyApps: Object.fromEntries(NOTIFY_KINDS.filter((k) => d.notifyApps && typeof d.notifyApps[k] === 'boolean').map((k) => [k, d.notifyApps[k]])) };
-    let p = d.id && profile(d.id);
+    let p = old;
     if (p) {
       const slackChanged = p.slackUrl !== vals.slackUrl;
       const trelloChanged = (p.trelloUrl || '') !== vals.trelloUrl;
       const discordChanged = (p.discordUrl || '') !== vals.discordUrl;
+      const teamsChanged = (p.teamsUrl || '') !== vals.teamsUrl;
       PROFILE_FIELDS.forEach((k) => { p[k] = vals[k]; });
       if (slackChanged && views[p.id] && views[p.id].slack) views[p.id].slack.webContents.loadURL(p.slackUrl || 'https://app.slack.com/client');
       if (trelloChanged && views[p.id] && views[p.id].trello) views[p.id].trello.webContents.loadURL(trelloHome(p));
       if (discordChanged && views[p.id] && views[p.id].discord) views[p.id].discord.webContents.loadURL(discordHome(p));
+      if (teamsChanged && views[p.id] && views[p.id].teams) views[p.id].teams.webContents.loadURL(teamsHome(p));
+      if (!p.teams) {   // tắt Teams: đóng cửa sổ riêng + view của Teams
+        if (popped[popKey(p.id, 'teams')]) popped[popKey(p.id, 'teams')].win.close();
+        const tv = views[p.id] && views[p.id].teams;
+        if (tv) { if (win.contentView.children.includes(tv)) win.contentView.removeChildView(tv); delete views[p.id].teams; tv.webContents.close(); }
+        if (unread[p.id]) delete unread[p.id].teams;
+        if (current.profileId === p.id && current.tab === 'teams') current = { ...current, tab: 'slack' };
+      }
+      B.syncProfile(browserOf(p), p); sendBrowser(p);
     } else {
       p = { id: Store.id(), ...vals, createdAt: Date.now() };
       store.cfg.profiles.push(p);
+      browserOf(p);
     }
-    store.save(); updateTrayMenu(); refreshBadge();
-    for (const k of ['slack', 'trello', 'discord']) if (notifyOn(p, k)) ensureView(p, k);   // vừa bật báo tin: chạy ngầm luôn
+    store.save(); updateTrayMenu(); refreshBadge(); layout();
+    warmUp(p);   // vừa bật báo tin: chạy ngầm luôn
     if (notifyOn(p, 'google')) gmailPoll(p);
     return p;
   },
@@ -653,7 +988,8 @@ const handlers = {
     store.cfg.projects.forEach((pr) => { pr.profileIds = (pr.profileIds || []).filter((x) => x !== p.id); });
     store.cfg.gitAccounts.forEach((g) => { if (g.profileId === p.id) g.profileId = null; });
     store.cfg.pairs.forEach((x) => { if (x.profileId === p.id) x.profileId = null; });
-    delete unread[p.id]; delete gmailSeen[p.id];
+    delete unread[p.id]; delete gmailSeen[p.id]; delete store.cfg.browser[p.id]; delete slept[p.id]; delete lastSeen[p.id];
+    for (const k of Object.keys(store.cfg.popouts)) if (k.startsWith(p.id + '|')) delete store.cfg.popouts[k];
     store.save(); updateTrayMenu(); refreshBadge();
     if (current.profileId === p.id) current = { ...current, profileId: null };
     layout();
@@ -666,14 +1002,14 @@ const handlers = {
     return true;
   },
   'feed:list': () => events.slice(0, 300),
-  'feed:readAll': (a) => { events.forEach((e) => { if (!a || !a.profileId || e.p === a.profileId) e.read = true; }); refreshBadge(); return true; },
+  'feed:readAll': (a) => { events.forEach((e) => { if ((!a || !a.profileId || e.p === a.profileId) && (!a || !a.kind || (e.k || 'slack') === a.kind)) e.read = true; }); refreshBadge(); return true; },
   'feed:clear': () => { events.length = 0; refreshBadge(); return true; },
   'feed:open': (a) => {
     const ev = events.find((e) => e.id === a.id); if (!ev) return false;
-    ev.read = true; const k = ev.k || 'slack'; current = { ...current, profileId: ev.p, tab: k, overlay: false };
-    sendUI('ui:select', ev.p); sendUI('ui:tab', k); layout(); refreshBadge();
+    ev.read = true; openApp(ev.p, ev.k || 'slack'); refreshBadge();
     return true;
   },
+  'feed:read': (a) => { const ev = events.find((e) => e.id === a.id); if (!ev) return false; ev.read = true; refreshBadge(); return true; },
   'app:setSleep': (a) => { const m = Math.max(0, Math.min(240, Math.round(Number(a && a.min) || 0))); store.cfg.settings.sleepMin = m; store.save(); return m; },
   'app:setLogin': (a) => { app.setLoginItemSettings({ openAtLogin: !!a.on, openAsHidden: true, args: ['--hidden'] }); return app.getLoginItemSettings().openAtLogin; },
   'app:export': async () => {
@@ -695,7 +1031,8 @@ const handlers = {
   'tr:again': (a) => { if (!lastTr) return false; const p = profile(lastTr.profileId); if (p) doTranslate(p, lastTr.wc, lastTr.text, a.to || 'en', lastTr.editable); return true; },
   'tr:replace': async (a) => {
     if (!lastTr || !lastTr.editable || lastTr.wc.isDestroyed()) throw new Error('Không còn ô soạn tin để thay chữ.');
-    current = { ...current, overlay: false }; layout();
+    const rec = popped[popKey(lastTr.wc.__mtProfile, lastTr.wc.__mtSlot)];
+    if (rec) rec.win.focus(); else { current = { ...current, overlay: false, peek: 0 }; layout(); }
     lastTr.wc.focus();
     await new Promise((r) => setTimeout(r, 60));
     lastTr.wc.replace(String(a.text || lastTr.result || ''));
@@ -832,6 +1169,28 @@ for (const [ch, fn] of Object.entries(handlers)) {
     try { return { ok: true, data: await fn(arg || {}) }; } catch (err) { return { ok: false, error: err.message || String(err) }; }
   });
 }
+
+// thanh trên cùng của cửa sổ tách ra (ui/popout.html): chỉ điều khiển đúng view của cửa sổ đó
+const popHandlers = {
+  state: (rec) => {
+    const p = profile(rec.pid); const v = views[rec.pid] && views[rec.pid][rec.slot]; const wc = v && v.webContents;
+    const t = kindOfSlot(rec.slot) === 'browser' ? tabOfSlot(p, rec.slot) : null;
+    return { profile: p && { id: p.id, name: p.name, color: p.color, logo: p.logo }, kind: kindOfSlot(rec.slot), label: t ? (t.title || B.hostOf(t.url)) : KIND_LABEL[kindOfSlot(rec.slot)],
+      url: wc ? wc.getURL() : '', title: wc ? wc.getTitle() : '', canBack: !!(wc && wc.navigationHistory.canGoBack()), canFwd: !!(wc && wc.navigationHistory.canGoForward()), theme: themeSetting() };
+  },
+  nav: (rec, a) => handlers['app:nav']({ profileId: rec.pid, slot: rec.slot, action: a.action }),
+  go: (rec, a) => { if (kindOfSlot(rec.slot) !== 'browser') return false; return handlers['br:go']({ profileId: rec.pid, id: rec.slot.slice(4), url: a.url }); },
+  dock: (rec) => dock(popKey(rec.pid, rec.slot), true),
+  panel: (rec, a) => { rec.panel = Math.max(0, Math.min(400, Math.round(Number(a.h) || 0))); popLayout(rec); return true; },
+  trAgain: (rec, a) => { if (!lastTr) return false; const p = profile(lastTr.profileId); if (p) doTranslate(p, lastTr.wc, lastTr.text, a.to || 'en', lastTr.editable); return true; },
+  trReplace: (rec, a) => handlers['tr:replace'](a),
+};
+ipcMain.handle('pop:call', async (e, msg) => {
+  const rec = Object.values(popped).find((r) => !r.win.isDestroyed() && r.win.webContents === e.sender);
+  const fn = rec && msg && popHandlers[msg.ch];
+  if (!fn) return { ok: false, error: 'forbidden' };
+  try { return { ok: true, data: await fn(rec, msg.arg || {}) }; } catch (err) { return { ok: false, error: err.message || String(err) }; }
+});
 
 function gitCtx(pair) {
   const src = store.cfg.gitAccounts.find((x) => x.id === pair.srcAcc);
@@ -984,6 +1343,9 @@ app.whenReady().then(() => {
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: BOOT.version });
   app.userAgentFallback = cleanUA(app.userAgentFallback);
   store = new Store(app.getPath('userData'), safeStorage);
+  store.save();   // 3.0: ghi lại config đã chuyển (tab trình duyệt mặc định) ngay lần mở đầu
+  applyTheme();
+  nativeTheme.on('updated', () => { for (const r of Object.values(popped)) if (!r.win.isDestroyed()) r.win.setBackgroundColor(bgColor()); });
   createWindow();
   if (!process.env.METATOOLS_NO_TRAY) createTray();
   refreshBadge();
@@ -991,6 +1353,7 @@ app.whenReady().then(() => {
   if (BOOT.boot) upd.notice = BOOT.boot.takeNotice(app.getPath('userData'));
   if (upd.notice) notify(`${APP_NAME} đã quay về bản cũ`, `Bản ${upd.notice.from} ${upd.notice.type === 'corrupt' ? 'bị hỏng file' : 'lỗi khi khởi động'}, đang chạy ${upd.notice.to}.`, openUpdatePanel);
   if (process.env.METATOOLS_SELFTEST) require('./test/selftest')({ win, handlers, store, views, events, layout, ensureView, routeLink, current: () => current });
+  if (process.env.METATOOLS_30_SELFTEST) require('./test/selftest-30')({ win, handlers, store, views, events, layout, ensureView, routeLink, sleepIdle, popped, pushEvent, gmailPollAll, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_UPDATE_SELFTEST) require('./test/selftest-update')({ win, handlers, store, upd, BOOT, confirmStart });
   if (process.env.METATOOLS_UI_SELFTEST) require('./test/selftest-ui')({ win, handlers, store, views });
   if (process.env.METATOOLS_27_SELFTEST) require('./test/selftest-27')({ win, handlers, store, views, events, ensureView, routeLink, gmailPollAll, sleepIdle, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
@@ -1001,7 +1364,7 @@ app.whenReady().then(() => {
   setInterval(autoCheck, 3600 * 1000);
   // chạy ngầm các app đang bật báo tin (Slack, Trello, Discord) để tin tới mà không phải mở từng cái; Gmail đọc qua feed, không cần mở
   setTimeout(() => {
-    for (const p of store.cfg.profiles) for (const k of ['slack', 'trello', 'discord']) if (notifyOn(p, k)) ensureView(p, k);
+    for (const p of store.cfg.profiles) warmUp(p);
     gmailPollAll();
   }, 1500);
   setInterval(gmailPollAll, Number(process.env.METATOOLS_GMAIL_POLL_MS) || 60000);

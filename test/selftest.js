@@ -51,8 +51,9 @@ module.exports = async function selftest(ctx) {
     await wait(800);
     chk('notification captured from hidden profile', perm === 'granted' && ctx.events.length === 1 && ctx.events[0].p === p1.id && /build/.test(ctx.events[0].b) && !ctx.events[0].read, JSON.stringify(ctx.events[0] || {}));
     await ctx.win.webContents.executeJavaScript('render()'); await wait(300);
-    const badge = await ui(`(document.querySelector('.bub[data-id="${p1.id}"] .cnt')||{}).textContent||''`);
-    chk('badge on profile 1', badge === '1', badge);
+    // 3.0: số tin nằm ở cột dịch vụ (cộng mọi hồ sơ) + dòng hồ sơ trong bảng đổi tài khoản
+    const badge = await ui(`(document.querySelector('#rail .svc[data-s="slack"] .rcnt')||{}).textContent||''`);
+    chk('badge on Slack service (profile 1 has 1 new)', badge === '1', badge);
     await shot('03_badge');
 
     // the visible Slack view (profile 2) really renders Slack, not an "unsupported browser" page
@@ -62,14 +63,18 @@ module.exports = async function selftest(ctx) {
     chk('slack renders (no unsupported-browser)', v2s && txt.length > 20 && !/unsupported|not supported|isn.t supported|không được hỗ trợ/i.test(txt), txt.replace(/\s+/g, ' ').slice(0, 160));
     await shot('03b_slack_p2', v2s.webContents);
     // google tab
+    // 3.0: Drive/Gmail nằm trong dịch vụ Trình duyệt (tab đang chọn)
+    const tabView = (pid) => ctx.views[pid] && ctx.views[pid]['tab:' + ctx.store.cfg.browser[pid].active];
     await ui("selectTab('google')"); await wait(6000);
-    const g = ctx.views[p2.id] && ctx.views[p2.id].google;
+    const g = tabView(p2.id);
     chk('google view loaded', g && /google\.com/.test(g.webContents.getURL()), g && g.webContents.getURL());
     // link routing: window.open to drive from slack view -> google tab of same profile
     const v2 = ctx.views[p2.id].slack;
     await v2.webContents.executeJavaScript("window.open('https://docs.google.com/document/d/test123/edit'); 1");
     await wait(2500);
-    chk('google link routed into profile google tab', /docs\.google\.com|accounts\.google\.com/.test(g.webContents.getURL()) && ctx.current().tab === 'google', g.webContents.getURL());
+    for (let i = 0; i < 40 && !(tabView(p2.id) && tabView(p2.id).webContents.getURL()); i++) await wait(250);   // first navigation of a new tab
+    const gd = tabView(p2.id);
+    chk('google link routed into a browser tab of the profile', gd && /docs\.google\.com|accounts\.google\.com/.test(gd.webContents.getURL()) && ctx.current().tab === 'browser', gd && gd.webContents.getURL());
 
     // trello tab + routing from slack
     await ui("selectTab('trello')"); await wait(6000);
@@ -166,8 +171,8 @@ module.exports = async function selftest(ctx) {
     await shot('06_git_after');
 
     // feed + settings panels
-    await ui("panel='feed'; render()"); await wait(500); await shot('07_feed');
-    await ui("panel='settings'; render()"); await wait(400); await shot('08_settings');
+    await ui("go('inbox')"); await wait(500); await shot('07_feed');
+    await ui("panel='settings'; setTab='upd'; render()"); await wait(400); await shot('08_settings');
     chk('settings has update section + check button', await ui("!!document.getElementById('updCard') && !!document.getElementById('u_check') && /Cập nhật/.test(document.getElementById('updCard').textContent)"));
     const exp = ctx.store.exportData();
     chk('export has no tokens/keys', !JSON.stringify(exp).includes('tok-') && !JSON.stringify(exp).includes('_ed25519'));

@@ -30,7 +30,7 @@ module.exports = async function selftestUpdate(ctx) {
       chk(`runs bundled ${V0}`, st.version === V0 && !st.update.fromPayload, st.version);
       const c = await call('upd:check');
       chk(`check finds ${V1}`, c.state === 'available' && c.latest.version === V1, c.state + ' ' + c.error);
-      await ui("panel='settings'; refresh()"); await wait(600);
+      await ui("panel='settings'; setTab='upd'; refresh()"); await wait(600);
       chk('settings shows new version + notes', rx(V1).test(await ui("document.getElementById('updCard').textContent")) && rx('Bản thử ' + V1).test(await ui("document.getElementById('updCard').textContent")));
       chk('update dot on settings button', await ui("!document.getElementById('updDot').classList.contains('hidden')"));
       await shot('A1_available');
@@ -50,13 +50,13 @@ module.exports = async function selftestUpdate(ctx) {
       for (let i = 0; i < 40 && ctx.BOOT.trial; i++) await wait(200);
       const bs = ctx.BOOT.boot.readState(app.getPath('userData'));
       chk('confirmed good after start', !ctx.BOOT.trial && bs.good && bs.tries === 0, JSON.stringify(bs));
-      await ui("panel='settings'; refresh()"); await wait(600);
+      await ui("panel='settings'; setTab='upd'; refresh()"); await wait(600);
       await shot('B1_updated');
     } else if (step === 'G') {   // repo private again: public manifest URL answers 404 -> optional token fallback
       const T = process.env.METATOOLS_E2E_TOKEN;
       const card = () => ui("document.getElementById('updCard').innerHTML");
       chk('channel = the (private-looking) manifest URL', /\/private\/metatools-update\.json$/.test(st.update.url), st.update.url);
-      await ui("panel='settings'; refresh()"); await wait(500);
+      await ui("panel='settings'; setTab='upd'; refresh()"); await wait(500);
       let c = await call('upd:check');
       chk('404 without token -> message suggests a token', c.state === 'error' && /404/.test(c.error) && /token/.test(c.error), c.error);
       await wait(300);
@@ -89,7 +89,7 @@ module.exports = async function selftestUpdate(ctx) {
     } else if (step === 'D') {
       chk(`rolled back to ${V1} after broken ${V2}`, st.version === V1 && ctx.BOOT.payload, st.version);
       chk('rollback notice', st.update.notice && st.update.notice.from === V2 && st.update.notice.to === V1, JSON.stringify(st.update.notice));
-      await ui("panel='settings'; refresh()"); await wait(600);
+      await ui("panel='settings'; setTab='upd'; refresh()"); await wait(600);
       chk('rollback notice shown in settings', rx(V2).test(await ui("document.getElementById('updCard').textContent")));
       const bs = ctx.BOOT.boot.readState(app.getPath('userData'));
       chk(`${V2} marked bad`, bs.bad.includes(V2));

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:">
+<title>Tom Multitask</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="popout">
+<!-- 3.0: thanh trên cùng của cửa sổ tách ra; trang web (cùng webContents với cửa sổ chính) nằm ngay bên dưới -->
+<div id="pbar">
+  <span class="ava" id="pAva"></span><b id="pName"></b><span class="mute" id="pKind"></span>
+  <div class="navs"><button data-nav="back" title="Quay lại" aria-label="Quay lại">←</button><button data-nav="forward" title="Đi tiếp" aria-label="Đi tiếp">→</button><button data-nav="reload" title="Tải lại" aria-label="Tải lại">⟳</button><button data-nav="home" title="Trang chủ" aria-label="Trang chủ">⌂</button></div>
+  <input class="addr hidden" id="pAddr" placeholder="Gõ địa chỉ hoặc từ khoá rồi Enter" spellcheck="false" autocomplete="off">
+  <span class="wbUrl mute" id="pUrl"></span>
+  <button class="tbtn" id="pExt" title="Mở bằng trình duyệt ngoài" aria-label="Mở bằng trình duyệt ngoài">↗</button>
+  <button class="popBtn" id="pDock" title="Gắn trang này lại vào cửa sổ chính (đóng cửa sổ này cũng vậy)"><svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 5.5h13M8 8v4M6 10l2 2 2-2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg> Gắn lại</button>
+</div>
+<div id="ptr" class="hidden" aria-live="polite"></div>
+<script src="popout.js"></script>
+</body>
+</html>
