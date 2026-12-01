@@ -2,7 +2,7 @@
 // Tom Multitask 3 (MetaTools) — one desktop app (macOS / Windows): many profiles, each with its own Slack, Discord,
 // mini browser (Drive + Gmail + any tab), Trello, Teams and a git nick pair (pull newest branch -> push one snapshot commit,
 // no personal history). 3.0: left rail = services, account switcher on top, global inbox, Ctrl/Cmd+K palette, pop-out windows.
-const { app, BrowserWindow, WebContentsView, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, shell, session, dialog, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Tray, Menu, Notification, nativeImage, nativeTheme, shell, session, dialog, safeStorage, screen, powerMonitor, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const Store = require('./lib/store');
@@ -12,6 +12,8 @@ const { translate } = require('./lib/translate');
 const U = require('./lib/updater');
 const PS = require('./lib/projsync');
 const GA = require('./lib/gitacc');
+const V = require('./lib/vault');
+const VG = require('./lib/vaultgit');
 
 // 3.0 layout (must match ui/style.css): service rail on the left, title bar on top, then the service bar (+ tab strip for the browser)
 const RAIL = 76;
@@ -97,6 +99,7 @@ function createWindow() {
     uiCrashes = uiCrashes.filter((t) => Date.now() - t < 300000).concat(Date.now());
     if (uiCrashes.length <= 3) setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); }, 500);
   });
+  win.webContents.on('before-input-event', () => { lastActivity = Date.now(); });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
   win.on('focus', () => sendUI('ui:focus', true));
   win.on('close', (e) => {
@@ -135,7 +138,7 @@ function layout(focusView) {
   const cv = win.contentView;
   const p = profile(current.profileId);
   let want = null;
-  if (p && !current.overlay && !current.peek && SERVICE_KINDS.includes(current.tab)) {
+  if (p && !lockState.locked && !current.overlay && !current.peek && SERVICE_KINDS.includes(current.tab)) {
     const slot = slotOf(p, current.tab);
     if (slot && !popped[popKey(p.id, slot)]) want = ensureView(p, slot);
   }
@@ -322,8 +325,11 @@ function ensureView(p, slot) {
   for (const ev of ['did-finish-load', 'did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading']) wc.on(ev, state);
   wc.on('context-menu', (e, params) => contextMenu(p, wc, params));
   wc.on('before-input-event', (e, input) => {
+    lastActivity = Date.now();
     if (input.type !== 'keyDown') return;
     const mod = input.control || input.meta; const key = String(input.key).toLowerCase();
+    // Ctrl/Cmd + Shift + L: khoá app (cả trong cửa sổ tách ra)
+    if (input.shift && mod && key === 'l' && vaultOn()) { e.preventDefault(); lockNow('key'); return; }
     // Ctrl/Cmd + Shift + E: translate the selected text to English
     if (input.shift && mod && key === 'e') {
       e.preventDefault();
@@ -605,7 +611,9 @@ function refreshBadge() {
   sendUI('ui:badges', { badges: table, news: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, newCount(p.id)])), inbox: events.filter((e) => !e.read).length });
 }
 
+const shownNotes = [];   // vài thông báo gần nhất (selftest kiểm không lộ nội dung khi đang khoá)
 function notify(title, body, onClick) {
+  shownNotes.unshift({ title, body, at: Date.now() }); shownNotes.length = Math.min(shownNotes.length, 20);
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, icon: iconPath('icon.png'), silent: false });
   if (onClick) n.on('click', onClick);
@@ -650,7 +658,10 @@ function pushEvent(pid, kind, t, b) {
   const slot = slotOf(p, svc); const rec = slot && popped[popKey(pid, slot)];
   const looking = (rec && rec.win.isVisible() && rec.win.isFocused() && (kind !== 'google' || B.isGmail(views[pid] && views[pid][slot] ? views[pid][slot].webContents.getURL() : '')))
     || (win && win.isVisible() && win.isFocused() && current.profileId === pid && current.tab === svc && !current.overlay && (kind !== 'google' || B.isGmail((tabOfSlot(p, slot || '') || {}).url)));
-  if (notifyOn(p, kind) && !looking) {
+  if (notifyOn(p, kind) && lockState.locked) {
+    // đang khoá: không hiện tên hồ sơ, người gửi hay nội dung tin
+    notify(APP_NAME, `Có tin mới (${KIND_LABEL[kind] || 'tin'}). Mở khoá để xem.`, () => showWindow());
+  } else if (notifyOn(p, kind) && !looking) {
     notify(`${p.name} · ${KIND_LABEL[kind] || kind}${ev.t ? ' · ' + ev.t : ''}`, ev.b, () => { ev.read = true; openApp(pid, kind); });
   }
   return ev;
@@ -711,7 +722,7 @@ function warmUp(p) { for (const k of ['slack', 'trello', 'discord', 'teams']) if
 // ------------------------------------------------------------------ tray
 function updateTrayMenu() {
   if (!tray) return;
-  const items = store.cfg.profiles.map((p) => {
+  const items = lockState.locked ? [] : store.cfg.profiles.map((p) => {
     const c = NOTIFY_KINDS.map((k) => [k, countOf(p.id, k)]); const n = c.reduce((a, [, x]) => a + x.n, 0); const dot = c.some(([, x]) => x.dot);
     const first = (c.find(([, x]) => x.n || x.dot) || ['slack'])[0];   // bấm tên hồ sơ: mở app đang có tin
     return { label: `${p.name}${n ? `  (${n})` : dot ? '  •' : ''}`, click: () => openApp(p.id, first) };
@@ -719,6 +730,7 @@ function updateTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `Mở ${APP_NAME}`, click: () => showWindow() },
     { type: 'separator' }, ...items, { type: 'separator' },
+    ...(vaultOn() && !lockState.locked ? [{ label: 'Khoá app', click: () => lockNow('tray') }] : []),
     { label: upd.state === 'ready' ? `Khởi động lại để cập nhật ${upd.check.manifest.version}` : 'Kiểm tra cập nhật…', click: () => (upd.state === 'ready' ? restartToUpdate() : openUpdatePanel()) },
     { label: `Thoát ${APP_NAME}`, click: () => { quitting = true; app.quit(); } },
   ]));
@@ -780,7 +792,10 @@ function cleanSlackUrl(u) {
 }
 
 function publicState() {
+  if (lockState.locked) return { locked: true, lock: lockPublic(), version: BOOT.version, platform: process.platform, settings: { theme: themeSetting() } };
+  const restored = lastRestore; lastRestore = null;
   return {
+    vault: lockPublic(), restored,
     version: BOOT.version, shellVersion: BOOT.shellVersion, platform: process.platform,
     profiles: store.cfg.profiles, projects: store.cfg.projects, projSync: store.cfg.projSync, current, badges: badgeTable(),
     news: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, newCount(p.id)])), inbox: events.filter((e) => !e.read).length,
@@ -827,8 +842,329 @@ function projSyncSoon() {
   }, Number(process.env.METATOOLS_PROJSYNC_MS) || 1500);
 }
 
+// ------------------------------------------------------------------ két sắt + khoá app (3.0 bước 4)
+// Mật khẩu chính → khoá (lib/vault.js, scrypt). Máy chỉ cất kcv (mã kiểm mật khẩu) trong config, KHÔNG cất mật khẩu hay khoá,
+// trừ khi bật "Ghi nhớ trên máy này" / Touch ID: khoá cất bằng safeStorage (Keychain / DPAPI). Khoá nằm trong RAM khi app đã mở.
+// Đang khoá: gỡ mọi trang web khỏi cửa sổ (không huỷ), ẩn cửa sổ tách ra, chặn lệnh của giao diện, thông báo không có nội dung.
+// Sao lưu: bản chụp cấu hình + token/SSH key + cookie từng hồ sơ → mã hoá → repo Git riêng (lib/vaultgit.js).
+const VAULT_REMEMBER = '__vaultKey';     // khoá cất bằng safeStorage cho "Ghi nhớ trên máy này"
+const VAULT_TOUCH = '__vaultTouch';      // khoá cất bằng safeStorage, chỉ lấy ra sau khi Touch ID xác nhận
+const LOCK_UNIT = Number(process.env.METATOOLS_LOCK_UNIT_MS) || 60000;   // selftest rút "phút" ngắn lại
+const LOCK_FREE = new Set(['app:state', 'lock:state', 'lock:unlock', 'lock:touch', 'lock:forget', 'app:peek', 'app:quit']);
+const lockState = { locked: false, key: null, fails: 0, waitUntil: 0, hiddenPops: [] };
+const vaultRun = { running: false };
+let lastRestore = null;   // kết quả khôi phục, giao diện báo một lần sau khi nạp lại
+let lastActivity = Date.now();
+
+function vcfg() { const s = store.cfg.settings; if (!s.vault || typeof s.vault !== 'object') s.vault = {}; return s.vault; }
+function vaultOn() { const v = vcfg(); return !!(v.on && v.kcv && v.salt && v.kdf); }
+function autoLockMin() { const m = vcfg().autoLockMin; return typeof m === 'number' ? m : 30; }
+function backupHours() { const h = vcfg().everyH; return typeof h === 'number' ? h : 6; }
+function rememberAvailable() {
+  if (process.env.METATOOLS_GIT_TEST === '1') return true;   // test: lib/store.js có kho giả
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    // Linux không có keyring: safeStorage chỉ "mã hoá" bằng khoá cố định → không cho ghi nhớ
+    if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend && safeStorage.getSelectedStorageBackend() === 'basic_text') return false;
+    return true;
+  } catch (_) { return false; }
+}
+function touchAvailable() { try { return IS_MAC && systemPreferences.canPromptTouchID(); } catch (_) { return false; } }
+function storedKey(name) { const k = V.unpackKey(store.getToken(name)); return k && V.checkKey(k, vcfg().kcv) ? k : null; }
+
+function lockPublic() {
+  const v = vcfg();
+  return {
+    on: vaultOn(), locked: lockState.locked, autoLockMin: autoLockMin(), everyH: backupHours(),
+    remember: !!v.remember && store.hasToken(VAULT_REMEMBER), rememberAvailable: rememberAvailable(),
+    touchId: !!v.touchId && store.hasToken(VAULT_TOUCH), touchAvailable: touchAvailable(), mac: IS_MAC, platform: process.platform,
+    repo: v.repo && v.repo.url ? { url: v.repo.url, accId: v.repo.accId, branch: v.repo.branch || 'main' } : null,
+    lastBackup: v.lastBackup || 0, lastError: v.lastError || '', running: vaultRun.running, waitUntil: lockState.waitUntil,
+    hintSeen: !!store.cfg.settings.vaultHintSeen,
+  };
+}
+
+function lockNow(reason) {
+  if (!vaultOn() || lockState.locked) return false;
+  lockState.locked = true;
+  lockState.hiddenPops = [];
+  for (const [k, r] of Object.entries(popped)) if (!r.win.isDestroyed() && r.win.isVisible()) { r.win.hide(); lockState.hiddenPops.push(k); }
+  current = { ...current, peek: 0, overlay: false };
+  layout();
+  sendUI('ui:freeze', null);
+  sendUI('ui:lock', lockPublic());
+  updateTrayMenu();
+  if (reason !== 'start') vaultBackupSoon('lock');
+  return true;
+}
+
+function unlockWith(key) {
+  lockState.key = key; lockState.locked = false; lockState.fails = 0; lockState.waitUntil = 0;
+  lastActivity = Date.now();
+  for (const k of lockState.hiddenPops) { const r = popped[k]; if (r && !r.win.isDestroyed()) r.win.showInactive(); }
+  lockState.hiddenPops = [];
+  sendUI('ui:lock', lockPublic());
+  layout(); updateTrayMenu(); refreshBadge();
+  return true;
+}
+
+async function unlockPassword(pw) {
+  if (!lockState.locked) return true;
+  if (Date.now() < lockState.waitUntil) throw new Error(`Sai nhiều lần. Chờ ${Math.ceil((lockState.waitUntil - Date.now()) / 1000)} giây rồi thử lại.`);
+  const v = vcfg();
+  const key = await V.deriveKey(String(pw || ''), v.salt, v.kdf).catch(() => null);
+  if (!key || !V.checkKey(key, v.kcv)) {
+    lockState.fails++;
+    if (lockState.fails >= 5) lockState.waitUntil = Date.now() + Math.min(300, 15 * 2 ** (lockState.fails - 5)) * 1000;
+    throw new Error('Sai mật khẩu chính.');
+  }
+  return unlockWith(key);
+}
+
+async function unlockTouch() {
+  if (!lockState.locked) return true;
+  if (!touchAvailable() || !vcfg().touchId) throw new Error('Touch ID chưa bật trên máy này. Nhập mật khẩu chính.');
+  try { await systemPreferences.promptTouchID('mở khoá Tom Multitask'); } catch (_) { throw new Error('Touch ID không xác nhận (đã huỷ hoặc không khớp).'); }
+  const k = storedKey(VAULT_TOUCH);
+  if (!k) throw new Error('Không đọc được khoá Touch ID trên máy này. Nhập mật khẩu chính.');
+  return unlockWith(k);
+}
+
+function idleMs() {
+  if (process.env.METATOOLS_LOCK_UNIT_MS) return Date.now() - lastActivity;   // selftest: tính theo phím bấm trong app
+  try { return powerMonitor.getSystemIdleTime() * 1000; } catch (_) { return 0; }
+}
+function lockTick() {
+  const m = autoLockMin();
+  if (!m || !vaultOn() || lockState.locked) return;
+  if (idleMs() >= m * LOCK_UNIT) lockNow('idle');
+}
+
+// nội dung két: cấu hình (trừ thứ chỉ của máy này), token + SSH key của nick Git, cookie đăng nhập của từng hồ sơ
+async function vaultPayload() {
+  const cfg = JSON.parse(JSON.stringify(store.cfg));
+  const v = cfg.settings.vault || {};
+  cfg.settings.vault = { on: true, kdf: v.kdf, salt: v.salt, kcv: v.kcv, autoLockMin: v.autoLockMin, everyH: v.everyH, repo: v.repo || null };
+  delete cfg.settings.updateCheckedAt;   // đổi mỗi giờ, không cần mang theo
+  const secrets = {};
+  for (const a of store.cfg.gitAccounts) { const t = store.getToken(a.id); if (t) secrets[a.id] = t; }
+  const ut = store.getToken(UPD_SECRET); if (ut) secrets[UPD_SECRET] = ut;
+  const keys = {};
+  for (const a of store.cfg.gitAccounts) {
+    if (a.auth !== 'ssh' || !a.keyPath) continue;
+    try { keys[a.id] = { priv: fs.readFileSync(a.keyPath, 'utf8'), pub: fs.existsSync(a.keyPath + '.pub') ? fs.readFileSync(a.keyPath + '.pub', 'utf8') : '' }; } catch (_) { /* key không còn */ }
+  }
+  const cookies = {};
+  const ord = (x) => `${x.domain}|${x.path}|${x.name}`;
+  for (const p of store.cfg.profiles) {
+    try { cookies[p.id] = (await setupSession(p).cookies.get({})).map(V.cookieOut).sort((a, b) => ord(a).localeCompare(ord(b))); } catch (_) { cookies[p.id] = []; }
+  }
+  return { kind: 'tom-multitask-vault-data', version: 1, config: cfg, secrets, keys, cookies };
+}
+
+function vaultRepo() {
+  const r = vcfg().repo || {};
+  const acc = store.cfg.gitAccounts.find((a) => a.id === r.accId);
+  if (!r.url || !acc) throw new Error('Chưa cài repo két sắt: chọn link repo + nick Git ở Cài đặt › Két sắt.');
+  return { acc, token: store.getToken(acc.id), url: r.url, branch: r.branch || 'main', workDir: path.join(app.getPath('userData'), 'vault-sync') };
+}
+
+// reason: manual (luôn đẩy) | lock | quit | timer | password (chỉ đẩy khi nội dung đổi)
+async function vaultBackup(reason) {
+  if (!vaultOn()) throw new Error('Chưa bật két sắt (đặt mật khẩu chính ở Cài đặt › Két sắt).');
+  if (!lockState.key) throw new Error('Mở khoá app trước khi sao lưu.');
+  const repo = vaultRepo();
+  if (vaultRun.running) return { queued: true };
+  vaultRun.running = true; sendUI('vault:status', lockPublic());
+  const v = vcfg();
+  try {
+    const key = lockState.key;
+    const payload = await vaultPayload();
+    const mac = V.digest(payload, key);
+    if (reason !== 'manual' && mac === v.lastMac) return { pushed: false, same: true, lastBackup: v.lastBackup || 0 };
+    const r = await VG.push(repo, V.seal(payload, key, { kdf: v.kdf, salt: v.salt }));
+    Object.assign(v, { lastBackup: Date.now(), lastMac: mac, lastError: '' }); store.save();
+    return { pushed: r.pushed, lastBackup: v.lastBackup };
+  } catch (e) {
+    v.lastError = G.friendly(e.message || String(e)); store.save();
+    throw new Error(v.lastError);
+  } finally {
+    vaultRun.running = false; sendUI('vault:status', lockPublic());
+  }
+}
+function vaultReady() { return vaultOn() && !!lockState.key && !!(vcfg().repo || {}).url; }
+function vaultBackupSoon(reason) { if (vaultReady()) vaultBackup(reason).catch((e) => console.log('[vault] sao lưu lỗi:', String(e.message).split('\n')[0])); }
+function vaultTick() { const h = backupHours(); if (h && Date.now() - (vcfg().lastBackup || 0) >= h * 3600e3) vaultBackupSoon('timer'); }
+
+async function checkMaster(pw) {
+  const v = vcfg();
+  const key = await V.deriveKey(String(pw || ''), v.salt, v.kdf).catch(() => null);
+  if (!key || !V.checkKey(key, v.kcv)) throw new Error('Mật khẩu chính hiện tại không đúng.');
+  return key;
+}
+
+function wipeKeyFiles() {
+  const dir = path.join(app.getPath('userData'), 'keys');
+  try { for (const f of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, f)); } catch (_) { /* không có */ }
+}
+
+// khôi phục: tải file két từ repo → giải mã bằng mật khẩu chính → thay cấu hình + token + SSH key → nạp cookie vào từng hồ sơ
+async function vaultRestore(a) {
+  const url0 = String(a.url || '').trim();
+  if (!url0) throw new Error('Dán link repo két sắt.');
+  if (store.cfg.profiles.length && !a.replace) throw new Error('Máy này đang có hồ sơ. Xác nhận ghi đè để khôi phục.');
+  let acc = a.accId ? store.cfg.gitAccounts.find((x) => x.id === a.accId) : null;
+  let token = acc ? store.getToken(acc.id) : String(a.token || '').trim();
+  const local = process.env.METATOOLS_GIT_TEST === '1' && /^(\/|file:)/.test(url0);
+  if (!acc) {
+    const user = String(a.user || '').trim();
+    if (!user && !local) throw new Error('Nhập username của nick Git đọc được repo két sắt.');
+    if (!token && !local) throw new Error('Nhập token (PAT) của nick đó (quyền đọc repo két sắt là đủ).');
+    const host = local ? 'local' : ((G.normUrl(url0).match(/^https:\/\/([^/]+)\//) || [])[1] || '');
+    acc = { id: 'restore', label: 'nick khôi phục', host, user, email: '', auth: 'pat' };   // nick tạm, không lưu
+  }
+  const text = await VG.pull({ acc, token, url: url0, branch: a.branch, workDir: path.join(app.getPath('userData'), 'vault-restore') });
+  token = null;
+  const h = V.parse(text);
+  const key = await V.deriveKey(String(a.password || ''), h.salt, h.kdf);
+  const data = V.openWithKey(text, key);   // sai mật khẩu / file bị sửa → lỗi tiếng Việt
+  if (!data || data.kind !== 'tom-multitask-vault-data' || !data.config || !Array.isArray(data.config.profiles)) throw new Error('Nội dung két sắt không hợp lệ.');
+
+  // đóng mọi trang của hồ sơ cũ (máy đang có dữ liệu, bấm Khôi phục ở Cài đặt)
+  for (const pid of Object.keys(views)) destroyViews(pid);
+  for (const k of Object.keys(popped)) { popped[k].closing = true; popped[k].win.close(); }
+  const cfg = data.config; cfg.settings = cfg.settings || {};
+  const ov = cfg.settings.vault || {};
+  // ghi nhớ / Touch ID là của từng máy: máy mới phải bật lại
+  cfg.settings.vault = { ...ov, on: true, remember: false, touchId: false, lastMac: '', lastError: '', lastBackup: ov.lastBackup || Date.now() };
+  if (!cfg.settings.vault.repo && a.accId) cfg.settings.vault.repo = { url: url0, accId: a.accId, branch: a.branch || 'main' };
+  const keyDir = path.join(app.getPath('userData'), 'keys');
+  for (const ga of cfg.gitAccounts || []) {
+    const k = data.keys && data.keys[ga.id];
+    if (!k || !k.priv) continue;
+    fs.mkdirSync(keyDir, { recursive: true });
+    const kp = path.join(keyDir, `${ga.id}_ed25519`);
+    fs.writeFileSync(kp, k.priv, { mode: 0o600 }); if (k.pub) fs.writeFileSync(kp + '.pub', k.pub);
+    await G.fixKeyAcl(kp);
+    ga.keyPath = kp;
+  }
+  fs.writeFileSync(store.cfgPath, JSON.stringify(cfg, null, 2), { encoding: 'utf8', mode: 0o600 });
+  store.reload();
+  let tokFail = 0;
+  for (const [id, t] of Object.entries(data.secrets || {})) { try { store.setToken(id, t); } catch (_) { tokFail++; } }
+  store.save();
+  let cOk = 0, cFail = 0;
+  for (const p of store.cfg.profiles) {
+    const ses = setupSession(p);
+    for (const c of (data.cookies || {})[p.id] || []) {
+      const d = V.cookieToSet(c); if (!d) continue;
+      try { await ses.cookies.set(d); cOk++; } catch (_) { cFail++; }
+    }
+    await ses.cookies.flushStore().catch(() => {});
+  }
+  lockState.key = key; lockState.locked = false; lockState.hiddenPops = [];
+  events.length = 0;
+  for (const k of Object.keys(unread)) delete unread[k];
+  for (const k of Object.keys(gmailSeen)) delete gmailSeen[k];
+  for (const k of Object.keys(slept)) delete slept[k];
+  current = { profileId: (store.cfg.profiles[0] || {}).id || null, tab: 'slack', overlay: false, peek: 0 };
+  applyTheme(); refreshBadge(); updateTrayMenu();
+  // nạp lại giao diện (như mở app lần đầu), chạy ngầm các app báo tin
+  setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); for (const p of store.cfg.profiles) warmUp(p); gmailPollAll(); }, 300);
+  lastRestore = { profiles: store.cfg.profiles.length, accounts: (store.cfg.gitAccounts || []).length, cookies: cOk, cookieFailed: cFail, tokenFailed: tokFail };
+  return lastRestore;
+}
+
+const vaultHandlers = {
+  'lock:state': () => lockPublic(),
+  'lock:unlock': (a) => unlockPassword(a.password),
+  'lock:touch': () => unlockTouch(),
+  'lock:now': () => { if (!vaultOn()) throw new Error('Đặt mật khẩu chính ở Cài đặt › Két sắt để dùng khoá app.'); return lockNow('manual'); },
+  // quên mật khẩu chính: mở được app nhưng MẤT mọi đăng nhập + token trên máy này (không thì khoá vô nghĩa)
+  'lock:forget': async (a) => {
+    if (a.confirm !== 'XOA') throw new Error('Cần xác nhận.');
+    for (const pid of Object.keys(views)) destroyViews(pid);
+    for (const p of store.cfg.profiles) { try { await session.fromPartition(partitionOf(p)).clearStorageData(); } catch (_) { /* tiếp */ } }
+    for (const g of store.cfg.gitAccounts) store.setToken(g.id, null);
+    for (const id of [UPD_SECRET, VAULT_REMEMBER, VAULT_TOUCH]) store.setToken(id, null);
+    wipeKeyFiles();
+    const v = vcfg();
+    store.cfg.settings.vault = { on: false, repo: v.repo || null, autoLockMin: v.autoLockMin, everyH: v.everyH };
+    store.save();
+    lockState.key = null; lockState.locked = false; lockState.fails = 0; lockState.waitUntil = 0;
+    for (const k of lockState.hiddenPops) { const r = popped[k]; if (r && !r.win.isDestroyed()) r.win.close(); }
+    lockState.hiddenPops = [];
+    sendUI('ui:lock', lockPublic()); layout(); updateTrayMenu();
+    return true;
+  },
+  // đặt / đổi mật khẩu chính (đổi = khoá mới, salt mới; lần sao lưu sau mã hoá bằng mật khẩu mới)
+  'vault:setPassword': async (a) => {
+    const pw = String(a.password || '');
+    if (a.confirm !== undefined && pw !== String(a.confirm)) throw new Error('Hai lần nhập mật khẩu không khớp.');
+    if (vaultOn()) await checkMaster(a.old);
+    const n = await V.newKey(pw).catch((e) => { throw new Error(e.code === 'WEAK' ? e.message : 'Không tạo được khoá: ' + e.message); });
+    const v = vcfg();
+    Object.assign(v, { on: true, kdf: n.kdf, salt: n.salt, kcv: n.kcv, lastMac: '' });
+    if (typeof v.autoLockMin !== 'number') v.autoLockMin = 30;
+    if (typeof v.everyH !== 'number') v.everyH = 6;
+    lockState.key = n.key; lockState.locked = false;
+    if (v.remember) store.setToken(VAULT_REMEMBER, V.packKey(n.key));
+    if (v.touchId) store.setToken(VAULT_TOUCH, V.packKey(n.key));
+    store.cfg.settings.vaultHintSeen = true;
+    store.save(); updateTrayMenu();
+    vaultBackupSoon('password');
+    return lockPublic();
+  },
+  'vault:off': async (a) => {
+    if (!vaultOn()) return lockPublic();
+    await checkMaster(a.password);
+    const v = vcfg(); v.on = false; v.remember = false; v.touchId = false;
+    store.setToken(VAULT_REMEMBER, null); store.setToken(VAULT_TOUCH, null);
+    lockState.key = null; store.save(); updateTrayMenu();
+    return lockPublic();
+  },
+  'vault:setLock': (a) => {
+    const v = vcfg();
+    if (a.autoLockMin !== undefined) v.autoLockMin = Math.max(0, Math.min(24 * 60, Math.round(Number(a.autoLockMin) || 0)));
+    if (a.everyH !== undefined) v.everyH = Math.max(0, Math.min(168, Math.round(Number(a.everyH) || 0)));
+    store.save(); return lockPublic();
+  },
+  'vault:remember': (a) => {
+    const v = vcfg();
+    if (a.on) {
+      if (!vaultOn() || !lockState.key) throw new Error('Đặt mật khẩu chính trước.');
+      if (!rememberAvailable()) throw new Error('Máy này không có kho bảo mật (Keychain / DPAPI) để ghi nhớ.');
+      store.setToken(VAULT_REMEMBER, V.packKey(lockState.key)); v.remember = true;
+    } else { store.setToken(VAULT_REMEMBER, null); v.remember = false; }
+    store.save(); return lockPublic();
+  },
+  'vault:touch': async (a) => {
+    const v = vcfg();
+    if (a.on) {
+      if (!vaultOn() || !lockState.key) throw new Error('Đặt mật khẩu chính trước.');
+      if (!touchAvailable()) throw new Error('Máy này không có Touch ID.');
+      try { await systemPreferences.promptTouchID('bật mở khoá bằng Touch ID'); } catch (_) { throw new Error('Touch ID không xác nhận.'); }
+      store.setToken(VAULT_TOUCH, V.packKey(lockState.key)); v.touchId = true;
+    } else { store.setToken(VAULT_TOUCH, null); v.touchId = false; }
+    store.save(); return lockPublic();
+  },
+  'vault:setRepo': (a) => {
+    const acc = store.cfg.gitAccounts.find((x) => x.id === a.accId);
+    if (!acc) throw new Error('Chọn nick Git dùng để sao lưu (thêm nick ở Cài đặt › Git nếu chưa có).');
+    const url = G.normUrl(String(a.url || ''), acc);
+    const branch = String(a.branch || 'main').trim() || 'main';
+    if (!/^[\w./-]+$/.test(branch)) throw new Error('Tên nhánh không hợp lệ.');
+    const v = vcfg(); v.repo = { url, accId: acc.id, branch }; v.lastMac = ''; store.save();
+    return lockPublic();
+  },
+  'vault:backup': () => vaultBackup('manual'),
+  'vault:restore': (a) => vaultRestore(a),
+  'vault:hintSeen': () => { store.cfg.settings.vaultHintSeen = true; store.save(); return true; },
+};
+
 const handlers = {
   'app:state': () => publicState(),
+  ...vaultHandlers,
   'app:show': (a) => {
     let tab = a.tab || current.tab; if (tab === 'google' || tab === 'web') tab = 'browser';   // tên tab cũ (≤ 2.8)
     current = { ...current, profileId: a.profileId ?? current.profileId, tab, overlay: !!a.overlay };
@@ -1248,6 +1584,7 @@ const handlers = {
 for (const [ch, fn] of Object.entries(handlers)) {
   ipcMain.handle(ch, async (e, arg) => {
     if (!win || e.sender !== win.webContents) throw new Error('forbidden');
+    if (lockState.locked && !LOCK_FREE.has(ch)) return { ok: false, error: 'App đang khoá. Mở khoá trước.' };
     try { return { ok: true, data: await fn(arg || {}) }; } catch (err) { return { ok: false, error: err.message || String(err) }; }
   });
 }
@@ -1271,6 +1608,7 @@ ipcMain.handle('pop:call', async (e, msg) => {
   const rec = Object.values(popped).find((r) => !r.win.isDestroyed() && r.win.webContents === e.sender);
   const fn = rec && msg && popHandlers[msg.ch];
   if (!fn) return { ok: false, error: 'forbidden' };
+  if (lockState.locked) return { ok: false, error: 'App đang khoá.' };
   try { return { ok: true, data: await fn(rec, msg.arg || {}) }; } catch (err) { return { ok: false, error: err.message || String(err) }; }
 });
 
@@ -1456,6 +1794,8 @@ app.whenReady().then(() => {
   store = new Store(app.getPath('userData'), safeStorage);
   store.save();   // 3.0: ghi lại config đã chuyển (tab trình duyệt mặc định) ngay lần mở đầu
   applyTheme();
+  // 3.0 bước 4: đã đặt mật khẩu chính → mở app ở trạng thái khoá, trừ khi máy này đã "ghi nhớ" khoá (safeStorage)
+  if (vaultOn()) { const k = vcfg().remember ? storedKey(VAULT_REMEMBER) : null; if (k) lockState.key = k; else lockState.locked = true; }
   nativeTheme.on('updated', () => { for (const r of Object.values(popped)) if (!r.win.isDestroyed()) r.win.setBackgroundColor(bgColor()); });
   createWindow();
   if (!process.env.METATOOLS_NO_TRAY) createTray();
@@ -1466,6 +1806,7 @@ app.whenReady().then(() => {
   if (process.env.METATOOLS_SELFTEST) require('./test/selftest')({ win, handlers, store, views, events, layout, ensureView, routeLink, current: () => current });
   if (process.env.METATOOLS_30_SELFTEST) require('./test/selftest-30')({ win, handlers, store, views, events, layout, ensureView, routeLink, sleepIdle, popped, pushEvent, gmailPollAll, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_31_SELFTEST) require('./test/selftest-31')({ win, handlers, store, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
+  if (process.env.METATOOLS_32_SELFTEST) require('./test/selftest-32')({ win, handlers, store, views, popped, pushEvent, shownNotes, lockState, layout, ensureView, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_UPDATE_SELFTEST) require('./test/selftest-update')({ win, handlers, store, upd, BOOT, confirmStart });
   if (process.env.METATOOLS_UI_SELFTEST) require('./test/selftest-ui')({ win, handlers, store, views });
   if (process.env.METATOOLS_27_SELFTEST) require('./test/selftest-27')({ win, handlers, store, views, events, ensureView, routeLink, gmailPollAll, sleepIdle, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
@@ -1481,6 +1822,10 @@ app.whenReady().then(() => {
   }, 1500);
   setInterval(gmailPollAll, Number(process.env.METATOOLS_GMAIL_POLL_MS) || 60000);
   setInterval(sleepIdle, 60000);
+  // khoá khi không dùng máy N phút, khi khoá màn hình / ngủ máy; sao lưu két mỗi X giờ nếu có thay đổi
+  setInterval(lockTick, Math.max(500, Math.min(30000, LOCK_UNIT / 4)));
+  try { powerMonitor.on('lock-screen', () => lockNow('os')); powerMonitor.on('suspend', () => lockNow('os')); } catch (_) { /* không hỗ trợ */ }
+  setInterval(vaultTick, 10 * 60000);
 });
 
 app.on('activate', () => showWindow());
@@ -1494,7 +1839,11 @@ app.on('before-quit', (e) => {
     const ses = session.fromPartition(partitionOf(p));
     return Promise.all([ses.cookies.flushStore().catch(() => {}), Promise.resolve(ses.flushStorageData())]);
   });
-  Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 3000))]).finally(() => { flushed = true; app.quit(); });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 3.0 bước 4: thoát app = sao lưu két (nếu nội dung đổi), tối đa 20 giây để không treo lúc tắt máy
+  Promise.race([Promise.all(jobs), wait(3000)])
+    .then(() => (vaultReady() ? Promise.race([vaultBackup('quit').catch((err) => console.log('[vault] sao lưu khi thoát lỗi:', String(err.message).split('\n')[0])), wait(20000)]) : null))
+    .finally(() => { flushed = true; app.quit(); });
 });
 
 app.on('window-all-closed', () => { /* keep running in the tray */ });

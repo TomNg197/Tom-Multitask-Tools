@@ -77,7 +77,7 @@ Bản darwin thêm `--arch=arm64,x64 --icon=assets/icon.icns --app-bundle-id=vn.
 - selftest-27 25/25 (thêm 6 bài ngủ app + mặc định).
 
 ## 3.0
-Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index.html`). Bước 1 (khung mới) + bước 2 (trình duyệt có tab + tách cửa sổ) + bước 3 (Git một nút, Dự án kanban) đã xong, commit ở máy, **chưa push, chưa tag**. Bước 4 (két mã hoá + khoá app) chưa làm.
+Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index.html`). Bước 1 (khung mới) + bước 2 (trình duyệt có tab + tách cửa sổ) + bước 3 (Git một nút, Dự án kanban) + bước 4 (két sắt mã hoá + khoá app) đã xong, commit ở máy, **chưa push, chưa tag**.
 
 ### Bước 1 — khung mới
 - **Cột trái = dịch vụ**: Hộp thư, Slack, Discord, Trình duyệt, Trello, Teams (chỉ hiện khi có hồ sơ bật Teams), Git, Dự án; Cài đặt ở đáy. Số tin từng dịch vụ = cộng mọi hồ sơ (Gmail tính vào Trình duyệt). Kích thước khung: RAIL 76, TOPBAR 44, WEBBAR 40, TABSTRIP 36 (main.js khớp với `--rail-w/--top-h/--bar-h/--tabs-h` trong style.css).
@@ -129,3 +129,41 @@ Làm theo bản mẫu đã duyệt (`~/workspace/tools/TomMultitask3_proto/index
 - `METATOOLS_USERDATA=<tmp> METATOOLS_GIT_TEST=1 METATOOLS_NO_TRAY=1 METATOOLS_31_SELFTEST=<dir> METATOOLS_SHOTS=<thư mục ảnh> elx.sh .` → **selftest-31 37/37**: chuyển dữ liệu, Cài đặt › Git + ghi chú một lần, form hồ sơ chọn nick đẩy, màn Git, Kéo mới tất cả, ngăn Đẩy (file + ô commit + chặn dấu vết + đẩy thật vào repo giả), Lịch sử, Ctrl+K, lỗi tiếng Việt, kanban kéo thả + lưu + đồng bộ, ngăn chi tiết tick việc / ghi chú / thêm việc / đổi trạng thái / Mở nhanh. Chỉ dùng repo giả trên máy, không đụng GitHub.
 - selftest-30 71/71, selftest-28 19/19, selftest 39/39 (sửa theo giao diện mới: ngăn Đẩy thay bảng xác nhận, Cài đặt có mục Git).
 - Ảnh: `~/workspace/tools/TomMultitask3_shots/3x_*.png` (Git sáng/tối, ngăn Đẩy sáng/tối, Lịch sử, Cài đặt › Git, kanban sáng/tối, ngăn dự án sáng/tối).
+
+### Bước 4 — Két sắt (mã hoá) + khoá app (01/12)
+**Khoá app (theo quyết định của sếp):**
+- Khoá bằng **mật khẩu chính**. Máy chỉ cất `kcv` (mã kiểm mật khẩu) + salt + thông số scrypt ở `config.settings.vault`; **không cất mật khẩu, không cất khoá** — trừ khi bật:
+  - **"Ghi nhớ trên máy này"** (Windows: DPAPI, Mac: Keychain, Linux: chỉ khi có keyring thật): khoá cất bằng `safeStorage` (`secrets.json` › `__vaultKey`) → mở app không hỏi mật khẩu. Tự khoá / khoá tay vẫn phải nhập mật khẩu (hoặc Touch ID).
+  - **Touch ID** (Mac, `systemPreferences.canPromptTouchID()`): bật sau khi đã mở khoá bằng mật khẩu; khoá cất bằng safeStorage (`__vaultTouch`), chỉ lấy ra sau `promptTouchID`. Mở app trên Mac thì hỏi Touch ID luôn; có nút "Mở bằng Touch ID" ở màn khoá. Windows Hello chưa làm (sếp chốt chưa cần).
+- **Tự khoá** sau N phút không dùng máy (Cài đặt › Két sắt, mặc định 30, 0 = không) theo `powerMonitor.getSystemIdleTime()`; khoá luôn khi máy khoá màn hình / ngủ. **Khoá tay**: Ctrl/Cmd+Shift+L (trong khung app, trong trang web, cả cửa sổ tách ra), Ctrl+K "Khoá app", menu khay "Khoá app", nút "Khoá ngay".
+- **Đang khoá**: mọi trang web gỡ khỏi cửa sổ (không huỷ, mở khoá là gắn lại, không tải lại), cửa sổ tách ra bị ẩn (không đóng), giao diện xoá nội dung đã vẽ + che khung app, main chặn mọi lệnh của giao diện trừ mở khoá (`LOCK_FREE`), `app:state` không trả hồ sơ / dự án, khay không hiện tên hồ sơ, **thông báo chỉ hiện "Tom Multitask — Có tin mới (Slack). Mở khoá để xem."** (không tên hồ sơ, người gửi, nội dung). Slack/Gmail… vẫn chạy ngầm để nhận tin.
+- Sai mật khẩu 5 lần → chờ 15 giây, tăng dần tới 5 phút. "Quên mật khẩu chính?" ở màn khoá: hỏi 2 lần rồi **xoá mọi phiên đăng nhập + token + SSH key trên máy** để mở app (không thì khoá vô nghĩa); hồ sơ, dự án giữ nguyên.
+- **Người dùng cũ (2.8 / 3.0 bước 1–3)**: két TẮT, app chạy như cũ, không khoá. Chỉ có gợi ý nhẹ ở đầu Cài đặt › Hồ sơ ("Xem" / "Để sau") + nhãn "mới" ở mục Két sắt.
+
+**Két sắt (`lib/vault.js`, thuần node, chỉ dùng crypto + zlib):**
+- Khoá: `scrypt(mật khẩu NFC, salt 16 byte, N=2^16, r=8, p=1)` → 64 byte = 32 byte AES-256-GCM + 32 byte HMAC-SHA256 (kcv + phát hiện thay đổi). ~0,8 s / lần trên pod, RAM 64 MB.
+- File `tom-multitask.vault` (JSON 1 dòng): `{v:1, app, kdf:{name:'scrypt',N,r,p}, salt, cipher:'aes-256-gcm', z:'gzip', iv (12 byte ngẫu nhiên mỗi lần), kcv, tag, ct}`; `ct` = AES-GCM(gzip(JSON nội dung)), AAD = phần đầu → sửa salt / iv / kdf / ct đều bị phát hiện. Sai mật khẩu và file bị sửa báo lỗi khác nhau. `v` lớn hơn bản app → "cập nhật app rồi khôi phục". scrypt N chỉ nhận 2^14…2^20 (không cho hạ độ khó, không cho file lạ ăn hết RAM).
+- **Nội dung**: toàn bộ config (hồ sơ, cài đặt, nick Git, dự án, dự án Git, tab trình duyệt…; bỏ `updateCheckedAt`), token của mọi nick + token cập nhật (bản rõ, chỉ nằm trong file đã mã hoá; về máy mới thì cất lại bằng safeStorage của máy đó), file SSH key, **cookie mọi hồ sơ** (`session.cookies.get({})` của `persist:p-<id>`, giữ httpOnly / secure / sameSite / hạn / hostOnly, **cả cookie phiên**). localStorage chưa làm.
+- **Đổi mật khẩu**: salt + khoá mới, ghi nhớ / Touch ID cập nhật theo, lần sao lưu sau mã hoá bằng mật khẩu mới.
+
+**Sao lưu lên repo Git riêng (`lib/vaultgit.js`):**
+- Cài ở Cài đặt › Két sắt: link repo (ô trống, link của sếp chỉ là chữ gợi ý — **không viết cứng**), nick Git (token hoặc SSH key, cùng cách đăng nhập với đồng bộ dự án), nhánh. Nick đang dùng cho két không xoá được.
+- Repo chỉ bao giờ có `tom-multitask.vault` + `README.md` (chặn file lạ, chặn đẩy thứ không phải file két đã mã hoá). Commit `vault update <ngày giờ UTC>`, đứng tên nick đã chọn. Bị từ chối vì máy khác vừa đẩy → tải lại, thử lại (tối đa 3 lần).
+- Khi nào: "Sao lưu ngay"; khi **khoá app**; khi **thoát app** (`before-quit`, tối đa 20 giây); **mỗi X giờ** (mặc định 6, chọn 1/3/6/12/24/không). Tự động thì chỉ đẩy khi nội dung đổi (so HMAC, không cất bản rõ).
+
+**Khôi phục (máy mới):** màn chào (chưa có hồ sơ) có "Khôi phục từ két sắt" → link repo + username + token (chỉ dùng để tải, không lưu; hoặc chọn nick có sẵn) + nhánh + mật khẩu chính → tải về, giải mã, ghi config, cất lại token (safeStorage máy mới), ghi SSH key vào `userData/keys` (quyền 600 / ACL Windows), **nạp cookie vào đúng phân vùng từng hồ sơ** (`cookies.set`, url dựng từ domain + secure + path; cookie hostOnly / `__Host-` không truyền domain; SameSite=None không secure → Lax), rồi nạp lại cửa sổ + chạy ngầm app báo tin. Ghi nhớ / Touch ID tắt trên máy mới. Cài đặt › Két sắt › "Khôi phục…" làm được trên máy đang có dữ liệu (ghi đè, có cảnh báo).
+
+**Test (pod, 01/12):**
+- Unit `npm test`: git 30/30, update 64/64, projsync 7/7, gitacc 21/21, browser 8/8, **vault 44/44 (mới: đúng/sai mật khẩu, sửa ct / tag / iv / salt, hạ N, file lạ, thiếu trường, định dạng mới hơn, đổi mật khẩu, cookie → url, đẩy / tải qua repo giả, chỉ 2 file, không lộ bản rõ, chặn file lạ)**.
+- `test/run-32.sh [thư mục ảnh]` → **selftest-32 58/58** (2 lượt, mỗi lượt 1 Electron): lượt 1 (43/43) người dùng cũ không bị khoá + gợi ý, đặt mật khẩu (không khớp / quá ngắn / đúng), mật khẩu không nằm trên đĩa, cài repo, khoá Ctrl+Shift+L (khung app + trong trang web) / Ctrl+K / tự khoá (`METATOOLS_LOCK_UNIT_MS=1000` → "phút" = giây), trang gỡ ra nhưng không huỷ, cửa sổ tách bị ẩn rồi hiện lại, lệnh bị chặn, thông báo không lộ nội dung, sai + đúng mật khẩu, sao lưu → repo chỉ có file mã hoá (quét mọi object git không thấy token / cookie / tên hồ sơ / gmail / mật khẩu), khoá mà không đổi gì thì không commit, ghi nhớ bật / tắt, đổi mật khẩu (sai mật khẩu cũ bị chặn; file mới chỉ mở bằng mật khẩu mới), **thoát app = sao lưu lần cuối**. Lượt 2 (15/15) userData mới tinh: màn chào → sai mật khẩu → repo không có → đúng → 3 hồ sơ (cả hồ sơ thêm ngay trước khi thoát), nick + token, cookie từng phân vùng (httpOnly / secure / SameSite / hạn / hostOnly / cookie phiên / cookie tên miền), không lẫn hồ sơ, khoá + mở trên máy mới, sao lưu từ máy mới.
+- selftest-31 37/37, selftest-30 71/71 (sửa: Cài đặt có thêm mục Két sắt), selftest-28 19/19, selftest 39/39.
+- Ảnh: `~/workspace/tools/TomMultitask3_shots/4x_*.png` (màn khoá sáng/tối + sai mật khẩu, Cài đặt › Két sắt chưa bật / đang bật sáng / tối, màn chào khôi phục, hộp khôi phục sáng/tối + sai mật khẩu, sau khi khôi phục).
+
+**Rủi ro / chưa kiểm được:**
+- **Touch ID (Mac) và "Ghi nhớ" bằng DPAPI (Windows) chưa chạy thật** — pod là Linux, test dùng kho giả của `METATOOLS_GIT_TEST`. Cần sếp thử trên Mac + Windows: bật ghi nhớ → tắt hẳn app → mở lại không hỏi; bật Touch ID → khoá → mở bằng vân tay.
+- Tự khoá dựa vào thời gian máy không dùng của hệ điều hành; Linux không có thông tin này thì không tự khoá (khoá tay vẫn được).
+- **Quên mật khẩu chính = mất két.** Lộ cả file lẫn mật khẩu = lộ mọi tài khoản. Đổi mật khẩu không xoá các bản cũ trong lịch sử repo (vẫn mở được bằng mật khẩu cũ) — lộ mật khẩu cũ thì nên tạo repo két mới.
+- Google / Microsoft có thể vẫn bắt đăng nhập lại trên máy mới (cookie gắn với thiết bị); localStorage / IndexedDB không mang theo (Slack, Discord thường vẫn giữ đăng nhập bằng cookie, chưa thử với tài khoản thật).
+- Hai máy cùng dùng một repo két: bản sao lưu là bản chụp cả máy, máy đẩy sau cùng thắng (không gộp như đồng bộ dự án).
+- Khoá chỉ che giao diện: dữ liệu trên máy (cookie Chromium, config) vẫn như trước, không mã hoá thêm; khoá nằm trong RAM khi app đã mở khoá một lần (để sao lưu lúc khoá / thoát).
+

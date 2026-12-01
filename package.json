@@ -10,7 +10,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "test": "node test/git.test.js && node test/update.test.js && node test/projsync.test.js && node test/gitacc.test.js && node test/browser.test.js"
+    "test": "node test/git.test.js && node test/update.test.js && node test/projsync.test.js && node test/gitacc.test.js && node test/browser.test.js && node test/vault.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^18.4.4",

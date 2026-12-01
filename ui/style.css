@@ -303,3 +303,20 @@ body.popout #ptr .trOut{max-height:none;flex:1}
 .tlist label.titem{margin:0;font-weight:500;color:var(--ink);cursor:pointer}
 #sg_legacy ul{margin:6px 0;padding-left:20px}
 .gcard.add{flex-direction:row;gap:6px}
+
+/* ---------------------------------------------------------------- 3.0 bước 4: màn khoá + két sắt */
+.lock{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:var(--bg);background-image:radial-gradient(900px 500px at 50% -10%,var(--pri-soft),transparent 70%)}
+html[data-os=darwin] .lock::before{content:"";position:absolute;left:0;right:0;top:0;height:40px;-webkit-app-region:drag}
+.lockBox{width:min(380px,90vw);text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:28px 28px 22px;box-shadow:var(--shadow-lg)}
+.lockBox .brandLogo{display:block;margin:0 auto 12px}
+.lockBox h1{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}.lockBox p{margin:0 0 16px}
+#lockForm{display:flex;gap:8px}#lockForm input{flex:1}
+.lockErr{min-height:20px;margin-top:8px;font-size:12.5px;color:var(--err);white-space:pre-wrap;text-align:left}
+.lockBox .touch{width:100%;margin-top:4px}
+.lockBox .forgot{display:inline-block;margin-top:12px;font-size:12px;color:var(--mute)}
+html.isLocked #tb,html.isLocked #rail,html.isLocked #main,html.isLocked .drawer,html.isLocked .dscrim,html.isLocked .pop,html.isLocked #frozen{visibility:hidden}
+.restoreLine{margin-top:18px;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.vwarn ul{margin:6px 0 0;padding-left:18px}.vwarn li{margin:3px 0}
+.vhint{display:flex;gap:8px;align-items:center;margin:0 0 14px}
+.badge.vnew{margin-left:6px;font-size:10px;padding:1px 7px;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+#r_err{min-height:18px}

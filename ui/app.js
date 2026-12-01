@@ -108,6 +108,9 @@ function profileDetail(p) {
 // ------------------------------------------------------------------ main state + layout
 async function refresh() {
   S = await call('app:state');
+  if (S.locked) { applyTheme(); showLock(S.lock); return; }
+  if (LOCKED) hideLock();
+  if (S.restored) toast(`Đã khôi phục ${S.restored.profiles} hồ sơ, ${S.restored.accounts} nick Git, ${S.restored.cookies} cookie đăng nhập ✓`);
   if (!cur.profileId && S.profiles[0]) cur.profileId = S.profiles[0].id;
   if (cur.profileId && !prof(cur.profileId)) cur.profileId = S.profiles[0] ? S.profiles[0].id : null;
   applyTheme();
@@ -117,7 +120,7 @@ async function refresh() {
 function applyTheme() { const t = S && S.settings.theme; if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
 
 function render() {
-  if (!S) return;
+  if (!S || S.locked) return;
   const p = prof(cur.profileId);
   if (cur.tab === 'google' || cur.tab === 'web') cur.tab = 'browser';   // tên tab cũ (≤ 2.8)
   if (p && cur.tab === 'teams' && !p.teams) cur.tab = 'slack';
@@ -388,11 +391,12 @@ async function renderInbox() {
 function renderFeed() { return renderInbox(); }   // tên cũ (2.x)
 
 // ------------------------------------------------------------------ Cài đặt
-const SET_TABS = [['prof', 'Hồ sơ'], ['git', 'Git'], ['notif', 'Thông báo'], ['perf', 'Hiệu năng'], ['look', 'Giao diện'], ['keys', 'Phím tắt'], ['upd', 'Cập nhật']];
+const SET_TABS = [['prof', 'Hồ sơ'], ['git', 'Git'], ['vault', 'Két sắt'], ['notif', 'Thông báo'], ['perf', 'Hiệu năng'], ['look', 'Giao diện'], ['keys', 'Phím tắt'], ['upd', 'Cập nhật']];
 function renderSettings() {
   const upd = S.update && ['available', 'ready', 'needFull'].includes(S.update.state);
-  const body = { prof: setProfiles, git: setGit, notif: setNotif, perf: setPerf, look: setLook, keys: setKeys, upd: setUpdate }[setTab] || setProfiles;
-  $('pSet').innerHTML = `<div class="set"><div class="setnav" role="tablist" aria-label="Cài đặt">${SET_TABS.map(([k, n]) => `<button role="tab" class="${setTab === k ? 'on' : ''}" data-t="${k}" aria-selected="${setTab === k}">${n}${k === 'upd' && upd ? '<span class="rcnt upd">↑</span>' : ''}</button>`).join('')}</div><div class="setbody"><div class="inner" id="setBody"></div></div></div>`;
+  const vnew = S.vault && !S.vault.on && !S.vault.hintSeen;
+  const body = { prof: setProfiles, git: setGit, vault: setVault, notif: setNotif, perf: setPerf, look: setLook, keys: setKeys, upd: setUpdate }[setTab] || setProfiles;
+  $('pSet').innerHTML = `<div class="set"><div class="setnav" role="tablist" aria-label="Cài đặt">${SET_TABS.map(([k, n]) => `<button role="tab" class="${setTab === k ? 'on' : ''}" data-t="${k}" aria-selected="${setTab === k}">${n}${k === 'upd' && upd ? '<span class="rcnt upd">↑</span>' : ''}${k === 'vault' && vnew ? '<span class="badge vnew">mới</span>' : ''}</button>`).join('')}</div><div class="setbody"><div class="inner" id="setBody"></div></div></div>`;
   $('pSet').querySelectorAll('.setnav button').forEach((b) => { b.onclick = () => { setTab = b.dataset.t; if (setTab !== 'prof') editId = null; renderSettings(); }; });
   body();
 }
@@ -400,7 +404,8 @@ function sw(id, on, attrs = '') { return `<button class="sw ${on ? 'on' : ''}" i
 
 function setProfiles() {
   if (editId) return profileEditor(editId === 'new' ? null : prof(editId));
-  $('setBody').innerHTML = `<h2>Hồ sơ</h2><div class="mute small" style="margin-bottom:10px">Mỗi hồ sơ = 1 bộ tài khoản riêng (Slack, Discord, Trình duyệt, Trello, Teams, nick đẩy Git), phiên đăng nhập không lẫn nhau. ${MOD}+1…9 để đổi nhanh.</div>
+  const vh = S.vault && !S.vault.on && !S.vault.hintSeen && S.profiles.length;
+  $('setBody').innerHTML = `${vh ? `<div class="warnbox vhint" id="v_hint"><span class="grow"><b>Mới: Két sắt.</b> Khoá app bằng mật khẩu chính và sao lưu mã hoá mọi hồ sơ, nick Git, phiên đăng nhập để chuyển sang máy mới. Không bật thì app vẫn chạy như cũ.</span><button class="sm" id="v_hintGo">Xem</button><button class="sm ghost" id="v_hintNo">Để sau</button></div>` : ''}<h2>Hồ sơ</h2><div class="mute small" style="margin-bottom:10px">Mỗi hồ sơ = 1 bộ tài khoản riêng (Slack, Discord, Trình duyệt, Trello, Teams, nick đẩy Git), phiên đăng nhập không lẫn nhau. ${MOD}+1…9 để đổi nhanh.</div>
     <div class="list plist" style="padding:0">${S.profiles.map((p, i) => `<div class="item" data-edit="${p.id}">${ava(p)}<div style="min-width:0"><div class="t">${esc(p.name)}</div><div class="p">${['Slack', 'Discord', 'Trình duyệt', 'Trello', ...(p.teams ? ['Teams'] : []), 'Git'].join(' · ')}${p.gmail ? ' · ' + esc(p.gmail) : ''}</div></div>
       <div class="row"><button class="sm ghost" data-up="${p.id}" ${i ? '' : 'disabled'} title="Lên">↑</button><button class="sm ghost" data-down="${p.id}" ${i < S.profiles.length - 1 ? '' : 'disabled'} title="Xuống">↓</button><button class="sm" data-edit="${p.id}">Sửa</button></div></div>`).join('') || '<div class="mute">Chưa có hồ sơ nào.</div>'}</div>
     <div class="row" style="margin-top:12px"><button class="pri" id="sp_add">${GI.plus} Thêm hồ sơ</button><span class="grow"></span><button id="s_export">Xuất danh sách hồ sơ</button><button id="s_import">Nhập danh sách hồ sơ</button></div>
@@ -408,6 +413,7 @@ function setProfiles() {
   $('setBody').querySelectorAll('[data-edit]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); editId = b.dataset.edit; renderSettings(); }; });
   $('setBody').querySelectorAll('[data-up],[data-down]').forEach((b) => { b.onclick = async (e) => { e.stopPropagation(); await call('prof:move', { id: b.dataset.up || b.dataset.down, dir: b.dataset.up ? -1 : 1 }); await refresh(); }; });
   $('sp_add').onclick = () => profileForm(null);
+  if ($('v_hintGo')) { $('v_hintGo').onclick = () => { setTab = 'vault'; renderSettings(); }; $('v_hintNo').onclick = async () => { await call('vault:hintSeen'); S.vault.hintSeen = true; renderSettings(); }; }
   $('s_export').onclick = async () => { const f = await call('app:export'); if (f) toast('Đã lưu ' + f); };
   $('s_import').onclick = async () => { const r = await call('app:import'); if (r) { toast(`Đã nhập: thêm ${r.added}, cập nhật ${r.updated}`); await refresh(); } };
 }
@@ -540,7 +546,7 @@ function toggleTheme() {
 
 function setKeys() {
   const rows = [[`${MOD} + K`, 'Tìm và chuyển nhanh (khi con trỏ ở khung app)'], [`${MOD} + 1…9`, 'Đổi tài khoản (hồ sơ) thứ 1…9'], [`${MOD} + Shift + 1…9`, 'Đổi dịch vụ theo thứ tự ở cột trái'],
-    [`${MOD} + Shift + E`, 'Dịch đoạn bôi đen sang tiếng Anh'], [`${MOD} + T`, 'Tab mới (trong Trình duyệt)'], [`${MOD} + W`, 'Đóng tab (trong Trình duyệt, trừ tab ghim)'], [`${MOD} + L`, 'Tới thanh địa chỉ (trong Trình duyệt)'], ['Esc', 'Đóng bảng / hộp lệnh']];
+    [`${MOD} + Shift + E`, 'Dịch đoạn bôi đen sang tiếng Anh'], [`${MOD} + Shift + L`, 'Khoá app (khi đã bật Két sắt)'], [`${MOD} + T`, 'Tab mới (trong Trình duyệt)'], [`${MOD} + W`, 'Đóng tab (trong Trình duyệt, trừ tab ghim)'], [`${MOD} + L`, 'Tới thanh địa chỉ (trong Trình duyệt)'], ['Esc', 'Đóng bảng / hộp lệnh']];
   $('setBody').innerHTML = `<h2>Phím tắt</h2><div class="keys">${rows.map(([k, d]) => `<div class="toggle"><span>${d}</span><span class="kbd">${k}</span></div>`).join('')}</div>
   <div class="mute small" style="margin-top:10px">Khi con trỏ đang ở trong trang Slack/Discord, ${MOD}+K là phím tìm kênh của chính trang đó nên app không chiếm; bấm ô tìm ở thanh trên cùng để mở hộp lệnh.</div>`;
 }
@@ -1079,6 +1085,10 @@ function palItems() {
   items.push({ l: 'Dự án', k: 'Đi tới', ic: 'projects', a: () => go('projects') });
   SET_TABS.forEach(([t, n]) => items.push({ l: `Cài đặt › ${n}`, k: 'Đi tới', ic: 'settings', a: () => { panel = 'settings'; setTab = t; editId = null; render(); } }));
   items.push({ l: 'Thêm hồ sơ', k: 'Lệnh', ic: 'settings', a: () => profileForm(null) });
+  if (S.vault && S.vault.on) {
+    items.push({ l: 'Khoá app', k: `${MOD} ⇧ L`, ic: null, t: '🔒', a: () => call('lock:now').catch(() => {}) });
+    items.push({ l: 'Sao lưu két sắt ngay', k: 'Lệnh', ic: 'settings', a: () => { panel = 'settings'; setTab = 'vault'; editId = null; render(); vaultBackupNow(); } });
+  }
   items.push({ l: 'Đổi giao diện sáng / tối', k: 'Lệnh', ic: null, t: '◐', a: () => toggleTheme() });
   items.push({ l: 'Kiểm tra cập nhật', k: 'Lệnh', ic: 'settings', a: () => { panel = 'settings'; setTab = 'upd'; render(); call('upd:check').catch(() => {}); } });
   return items;
@@ -1106,18 +1116,178 @@ $('palIn').addEventListener('keydown', (e) => {
 });
 $('palRes').addEventListener('click', (e) => { const r = e.target.closest('.pr'); if (r) runPal(+r.dataset.i); });
 
+// ------------------------------------------------------------------ Két sắt + khoá app (3.0 bước 4)
+let LOCKED = false; let touchTried = false;
+function showLock(L) {
+  LOCKED = true;
+  closeAll(); $('modal').classList.add('hidden'); $('toast').classList.add('hidden');
+  // xoá nội dung đã vẽ (tên hồ sơ, tin, dự án…) khỏi trang; mở khoá thì vẽ lại từ đầu
+  for (const id of ['pInbox', 'pGit', 'pProj', 'pSet', 'rail', 'btabs', 'webbar', 'acctPop', 'db']) $(id).innerHTML = '';
+  barKey = '';
+  $('acctName').textContent = 'Tom Multitask'; $('acctAva').innerHTML = ''; $('frozen').classList.add('hidden'); $('frozen').removeAttribute('src');
+  document.documentElement.classList.add('isLocked');
+  $('lock').classList.remove('hidden');
+  $('lockTouch').classList.toggle('hidden', !(L && L.touchId));
+  $('lockErr').textContent = ''; $('lockGo').disabled = false;
+  setTimeout(() => $('lockPw').focus(), 30);
+  if (L && L.touchId && !touchTried) { touchTried = true; lockTouch(); }   // mở app trên Mac: hỏi Touch ID luôn
+}
+function hideLock() { LOCKED = false; touchTried = true; document.documentElement.classList.remove('isLocked'); $('lock').classList.add('hidden'); $('lockPw').value = ''; $('lockErr').textContent = ''; }
+async function lockTouch() {
+  $('lockErr').textContent = '';
+  const r = await mt.call('lock:touch');
+  if (!r.ok) $('lockErr').textContent = r.error;
+}
+$('lockForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('lockPw').value; if (!pw) { $('lockErr').textContent = 'Nhập mật khẩu chính.'; return; }
+  $('lockGo').disabled = true; $('lockErr').textContent = 'Đang kiểm…';
+  const r = await mt.call('lock:unlock', { password: pw });
+  $('lockGo').disabled = false;
+  if (!r.ok) { $('lockErr').textContent = r.error; $('lockPw').select(); return; }
+  $('lockPw').value = ''; $('lockErr').textContent = '';   // main gửi ui:lock → nạp lại giao diện
+});
+$('lockTouch').onclick = () => lockTouch();
+$('lockForgot').onclick = async (e) => {
+  e.preventDefault();
+  if (!confirm('Quên mật khẩu chính?\n\nKhông có cách lấy lại mật khẩu. Để mở app, Tom Multitask phải XOÁ trên máy này: mọi phiên đăng nhập (Slack, Google, Trello…), token và SSH key của nick Git. Hồ sơ và dự án vẫn giữ, nhưng phải đăng nhập lại từ đầu.\n\nBản sao lưu trên repo vẫn khoá bằng mật khẩu cũ (không mở được nữa).')) return;
+  if (!confirm('Chắc chắn xoá mọi đăng nhập trên máy này để mở app?')) return;
+  const r = await mt.call('lock:forget', { confirm: 'XOA' });
+  if (!r.ok) { $('lockErr').textContent = r.error; return; }
+  await refresh(); toast('Đã mở app. Mọi hồ sơ cần đăng nhập lại; đặt mật khẩu chính mới ở Cài đặt › Két sắt.');
+};
+mt.on('ui:lock', (L) => {
+  if (L && L.locked) { S = { locked: true, lock: L, settings: (S && S.settings) || {} }; showLock(L); return; }
+  hideLock(); refresh();
+});
+mt.on('vault:status', (L) => { if (!S || S.locked) return; S.vault = L; if (panel === 'settings' && setTab === 'vault') vaultStatusOnly(); });
+
+const VAULT_WARN = `<div class="warnbox vwarn"><b>Đọc kỹ:</b><ul>
+  <li><b>Quên mật khẩu chính = không khôi phục được két sắt.</b> Không ai lấy lại được mật khẩu, kể cả người làm app.</li>
+  <li><b>Lộ cả file két lẫn mật khẩu chính = người khác vào được mọi tài khoản đã lưu</b> (Slack, Google, Git…). Repo két phải để <b>Private</b>, đừng gửi mật khẩu qua chat.</li>
+  <li>Sang máy mới, <b>Google / Microsoft vẫn có thể bắt đăng nhập lại</b> (họ nhận ra máy lạ). Slack, Trello, Discord thường giữ được.</li></ul></div>`;
+const REPO_HINT = 'https://github.com/TomNg197/tom-multitasks-vault.git';
+function vaultWhen(t) { return t ? fmtTime(t) : 'chưa sao lưu'; }
+function vaultStatusOnly() {
+  const L = S.vault || {}; const el = $('v_last'); if (!el) return;
+  el.textContent = L.running ? 'đang sao lưu…' : vaultWhen(L.lastBackup);
+  const er = $('v_errLine'); if (er) { er.textContent = L.lastError ? 'Lỗi lần sao lưu trước: ' + L.lastError : ''; er.classList.toggle('hidden', !L.lastError); }
+  if ($('v_backup')) $('v_backup').disabled = !!L.running || !L.repo;
+}
+async function vaultBackupNow() {
+  const b = $('v_backup'); if (b) b.disabled = true;
+  try { const r = await call('vault:backup'); toast(r.queued ? 'Đang sao lưu, chờ chút…' : 'Đã sao lưu két sắt ✓'); } catch (_) { /* toast lỗi đã hiện */ }
+  S = await call('app:state').catch(() => S);
+  if (panel === 'settings' && setTab === 'vault') setVault();
+}
+async function setVault() {
+  try { GS = await call('git:state'); } catch (_) { GS = GS || { accounts: [] }; }
+  if (setTab !== 'vault' || !$('setBody')) return;
+  const L = S.vault || {};
+  const opt = (list, val, fmt) => list.map(([v, l]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${l}</option>`).join('');
+  if (!L.on) {
+    $('setBody').innerHTML = `<h2>Két sắt</h2><div class="mute small" style="margin-bottom:10px">Khoá app bằng <b>mật khẩu chính</b> và sao lưu <b>mã hoá</b> toàn bộ hồ sơ, nick Git (token, SSH key) và phiên đăng nhập lên một repo Git riêng — sang máy mới chỉ cần link repo + mật khẩu chính. Chưa bật thì app chạy như cũ, không khoá.</div>
+    ${VAULT_WARN}
+    <div class="sect"><h3>Đặt mật khẩu chính</h3>
+      <div class="field"><label for="v_pw">Mật khẩu chính (ít nhất 8 ký tự, nên là một câu dài dễ nhớ)</label><input id="v_pw" type="password" autocomplete="new-password"></div>
+      <div class="field"><label for="v_pw2">Nhập lại mật khẩu chính</label><input id="v_pw2" type="password" autocomplete="new-password"></div>
+      <div class="row"><span class="mute small grow">Mật khẩu không được lưu ở đâu cả. Hãy ghi ra giấy cất kỹ.</span><button class="pri" id="v_on">Bật két sắt</button></div></div>
+    <div class="sect"><h3>Máy mới?</h3><div class="row"><span class="mute small grow">Đã có két sắt từ máy cũ: khôi phục hồ sơ, nick Git và đăng nhập về máy này.</span><button id="v_restore">Khôi phục từ két sắt…</button></div></div>`;
+    $('v_on').onclick = async () => {
+      const pw = $('v_pw').value; if (pw !== $('v_pw2').value) { toast('Hai lần nhập mật khẩu không khớp.', true); return; }
+      $('v_on').disabled = true; $('v_on').textContent = 'Đang tạo khoá…';
+      try { S.vault = await call('vault:setPassword', { password: pw, confirm: $('v_pw2').value }); toast('Đã bật két sắt. Giờ chọn repo để sao lưu.'); } catch (_) { /* toast */ }
+      await refresh();
+    };
+    $('v_restore').onclick = () => restoreForm(S.profiles.length > 0);
+    return;
+  }
+  const repo = L.repo || {};
+  $('setBody').innerHTML = `<h2>Két sắt</h2>
+  <div class="sect"><h3>Trạng thái <span class="badge b-ok">Đang bật</span><span class="grow"></span><button class="sm" id="v_lock">Khoá ngay <span class="kbd">${MOD} ⇧ L</span></button></h3>
+    <div class="kv"><div>Lần sao lưu cuối</div><div id="v_last">${L.running ? 'đang sao lưu…' : esc(vaultWhen(L.lastBackup))}</div>
+      <div>Repo</div><div>${L.repo ? `<span class="mono">${esc(shortRepo(repo.url))}</span> · nhánh ${esc(repo.branch)} · nick ${esc((accOf(repo.accId) || {}).user || '?')}` : '<span style="color:var(--warn)">chưa cài — chưa sao lưu được</span>'}</div>
+      <div>Khoá app</div><div>${L.autoLockMin ? `tự khoá sau ${L.autoLockMin} phút không dùng máy` : 'không tự khoá'}${L.remember ? ' · ghi nhớ trên máy này' : ''}${L.touchId ? ' · Touch ID' : ''}</div></div>
+    <div class="small ${L.lastError ? '' : 'hidden'}" id="v_errLine" style="color:var(--err);white-space:pre-wrap">${L.lastError ? 'Lỗi lần sao lưu trước: ' + esc(L.lastError) : ''}</div>
+    <div class="row" style="margin-top:8px"><button class="pri" id="v_backup" ${L.repo && !L.running ? '' : 'disabled'}>Sao lưu ngay</button><button id="v_restore">Khôi phục…</button><span class="grow"></span><span class="mute small">Tự sao lưu khi thoát / khoá app${L.everyH ? ` và mỗi ${L.everyH} giờ` : ''} nếu có thay đổi.</span></div></div>
+  <div class="sect"><h3>Repo két sắt</h3>
+    <div class="field"><label for="v_url">Link repo Git riêng (Private)</label><input id="v_url" value="${esc(repo.url || '')}" placeholder="${REPO_HINT}" spellcheck="false"></div>
+    <div class="row" style="align-items:flex-end"><div class="field grow" style="margin:0"><label for="v_acc">Nick Git để đẩy / tải</label><select id="v_acc"><option value="">— chọn —</option>${accOpts(repo.accId)}</select></div>
+      <div class="field" style="width:140px;margin:0"><label for="v_branch">Nhánh</label><input id="v_branch" value="${esc(repo.branch || 'main')}"></div><button id="v_saveRepo">Lưu repo</button></div>
+    <span class="hint mute small" style="display:block;margin-top:6px">Repo chỉ chứa 1 file đã mã hoá + README, commit "vault update &lt;ngày&gt;". Nick cần quyền ghi repo này (GitHub: Contents Read and write). Chưa có nick? <a href="#" id="v_gitGo">Thêm ở Cài đặt › Git</a>.</span></div>
+  <div class="sect"><h3>Khoá app</h3>
+    <div class="toggle"><span>Tự khoá khi không dùng máy</span><select id="v_auto" style="width:170px">${opt([[0, 'Không tự khoá'], [5, '5 phút'], [10, '10 phút'], [15, '15 phút'], [30, '30 phút'], [60, '1 giờ'], [120, '2 giờ']], L.autoLockMin)}</select></div>
+    <div class="toggle"><span>Tự sao lưu định kỳ <span class="mute small">(ngoài lúc thoát / khoá app)</span></span><select id="v_every" style="width:170px">${opt([[0, 'Không'], [1, 'Mỗi giờ'], [3, 'Mỗi 3 giờ'], [6, 'Mỗi 6 giờ'], [12, 'Mỗi 12 giờ'], [24, 'Mỗi ngày']], L.everyH)}</select></div>
+    ${L.rememberAvailable ? `<div class="toggle"><span>Ghi nhớ trên máy này <span class="mute small">— mở app không hỏi mật khẩu; khoá cất trong ${L.mac ? 'Keychain' : L.platform === 'win32' ? 'kho bảo mật của Windows (DPAPI)' : 'kho bảo mật của máy (keyring)'}. Tự khoá / khoá tay vẫn cần mật khẩu${L.mac ? ' hoặc Touch ID' : ''}.</span></span>${sw('v_remember', L.remember)}</div>` : '<div class="toggle"><span class="mute small">Ghi nhớ trên máy này: máy không có kho bảo mật (Keychain / DPAPI) nên luôn hỏi mật khẩu.</span></div>'}
+    ${L.mac ? `<div class="toggle"><span>Mở khoá bằng Touch ID</span>${L.touchAvailable ? sw('v_touch', L.touchId) : '<span class="mute small">máy không có Touch ID</span>'}</div>` : ''}</div>
+  <div class="sect"><h3>Đổi mật khẩu chính</h3>
+    <div class="row" style="align-items:flex-end"><div class="field grow" style="margin:0"><label for="v_old">Mật khẩu hiện tại</label><input id="v_old" type="password" autocomplete="current-password"></div>
+      <div class="field grow" style="margin:0"><label for="v_new">Mật khẩu mới</label><input id="v_new" type="password" autocomplete="new-password"></div>
+      <div class="field grow" style="margin:0"><label for="v_new2">Nhập lại</label><input id="v_new2" type="password" autocomplete="new-password"></div><button id="v_change">Đổi</button></div>
+    <span class="hint mute small" style="display:block;margin-top:6px">Lần sao lưu sau mã hoá bằng mật khẩu mới. Các bản cũ trong lịch sử repo vẫn mở được bằng mật khẩu cũ.</span></div>
+  ${VAULT_WARN}
+  <div class="row" style="margin-top:4px"><span class="grow"></span><input id="v_offpw" type="password" placeholder="Mật khẩu chính" style="width:200px" autocomplete="current-password"><button class="err sm" id="v_off">Tắt két sắt</button></div>`;
+  $('v_lock').onclick = () => call('lock:now').catch(() => {});
+  $('v_backup').onclick = () => vaultBackupNow();
+  $('v_restore').onclick = () => restoreForm(true);
+  $('v_gitGo').onclick = (e) => { e.preventDefault(); setTab = 'git'; renderSettings(); };
+  $('v_saveRepo').onclick = async () => { S.vault = await call('vault:setRepo', { url: $('v_url').value, accId: $('v_acc').value, branch: $('v_branch').value }); toast('Đã lưu repo két sắt'); setVault(); };
+  $('v_auto').onchange = async (e) => { S.vault = await call('vault:setLock', { autoLockMin: +e.target.value }); toast('Đã lưu'); setVault(); };
+  $('v_every').onchange = async (e) => { S.vault = await call('vault:setLock', { everyH: +e.target.value }); toast('Đã lưu'); setVault(); };
+  if ($('v_remember')) $('v_remember').onclick = async () => { S.vault = await call('vault:remember', { on: !L.remember }); toast(S.vault.remember ? 'Máy này sẽ không hỏi mật khẩu khi mở app' : 'Đã tắt ghi nhớ'); setVault(); };
+  if ($('v_touch')) $('v_touch').onclick = async () => { S.vault = await call('vault:touch', { on: !L.touchId }); setVault(); };
+  $('v_change').onclick = async () => {
+    if ($('v_new').value !== $('v_new2').value) { toast('Hai lần nhập mật khẩu mới không khớp.', true); return; }
+    $('v_change').disabled = true;
+    try { S.vault = await call('vault:setPassword', { old: $('v_old').value, password: $('v_new').value, confirm: $('v_new2').value }); toast('Đã đổi mật khẩu chính ✓'); setVault(); } catch (_) { $('v_change').disabled = false; }
+  };
+  $('v_off').onclick = async () => {
+    if (!confirm('Tắt két sắt? App sẽ không khoá và không tự sao lưu nữa (bản trên repo vẫn giữ).')) return;
+    S.vault = await call('vault:off', { password: $('v_offpw').value }); toast('Đã tắt két sắt'); await refresh();
+  };
+}
+
+// Khôi phục: máy mới (màn chào) hoặc Cài đặt › Két sắt (ghi đè dữ liệu đang có)
+async function restoreForm(replace) {
+  if (!GS) { try { GS = await call('git:state'); } catch (_) { GS = { accounts: [] }; } }
+  const L = (S && S.vault) || {}; const accs = (GS && GS.accounts) || [];
+  openModal(`<h3>Khôi phục từ két sắt</h3>
+  <div class="mute small">Tải file két đã mã hoá từ repo Git riêng, mở bằng mật khẩu chính, rồi nạp lại hồ sơ, nick Git, cài đặt và phiên đăng nhập.</div>
+  ${replace ? '<div class="warnbox">Hồ sơ, nick Git và cài đặt đang có trên máy này sẽ bị <b>thay</b> bằng bản trong két.</div>' : ''}
+  <label for="r_url">Link repo két sắt</label><input id="r_url" value="${esc((L.repo || {}).url || '')}" placeholder="${REPO_HINT}" spellcheck="false">
+  ${accs.length ? `<label for="r_acc">Nick Git đọc repo</label><select id="r_acc"><option value="">Nhập nick khác bên dưới</option>${accOpts((L.repo || {}).accId)}</select>` : ''}
+  <div class="row" id="r_new"><div class="grow"><label for="r_user">Username Git</label><input id="r_user" autocomplete="off" spellcheck="false"></div><div class="grow"><label for="r_token">Token (PAT, chỉ cần quyền đọc repo két)</label><input id="r_token" type="password" autocomplete="off" placeholder="github_pat_…"></div></div>
+  <div class="row"><div style="width:140px"><label for="r_branch">Nhánh</label><input id="r_branch" value="${esc((L.repo || {}).branch || 'main')}"></div><div class="grow"><label for="r_pw">Mật khẩu chính</label><input id="r_pw" type="password" autocomplete="current-password"></div></div>
+  <div class="mute small" style="margin-top:8px">Token chỉ dùng để tải về, không lưu. Google / Microsoft có thể vẫn bắt đăng nhập lại trên máy mới.</div>
+  <div class="lockErr" id="r_err" role="alert"></div>
+  <div class="row" style="margin-top:12px"><span class="grow"></span><button id="r_cancel">Huỷ</button><button class="pri" id="r_go">Khôi phục</button></div>`);
+  const sync = () => { if ($('r_acc')) $('r_new').classList.toggle('hidden', !!$('r_acc').value); };
+  if ($('r_acc')) $('r_acc').onchange = sync; sync();
+  $('r_cancel').onclick = closeModal;
+  setTimeout(() => $((L.repo || {}).url ? 'r_pw' : 'r_url').focus(), 30);
+  $('r_go').onclick = async () => {
+    $('r_go').disabled = true; $('r_err').style.color = 'var(--mute)'; $('r_err').textContent = 'Đang tải và giải mã… (vài giây)';
+    const r = await mt.call('vault:restore', { url: $('r_url').value, accId: $('r_acc') ? $('r_acc').value : '', user: $('r_user').value, token: $('r_token').value, branch: $('r_branch').value, password: $('r_pw').value, replace: !!replace });
+    $('r_go').disabled = false;
+    if (!r.ok) { $('r_err').style.color = ''; $('r_err').textContent = r.error; return; }
+    $('r_err').textContent = 'Xong, đang nạp lại app…';   // main nạp lại cửa sổ
+  };
+}
+
 // ------------------------------------------------------------------ events from main
-mt.on('ui:select', (id) => { cur.profileId = id; if (panel !== 'git') panel = 'web'; refresh(); });
-mt.on('ui:tab', (t) => { cur.tab = t === 'google' || t === 'web' ? 'browser' : t; panel = t === 'git' ? 'git' : 'web'; if (S) render(); });
-mt.on('ui:badges', (b) => {
+// đang khoá: bỏ qua mọi sự kiện (mở khoá thì nạp lại toàn bộ trạng thái)
+function on(ch, fn) { mt.on(ch, (d) => { if (S && S.locked) return; fn(d); }); }
+on('ui:select', (id) => { cur.profileId = id; if (panel !== 'git') panel = 'web'; refresh(); });
+on('ui:tab', (t) => { cur.tab = t === 'google' || t === 'web' ? 'browser' : t; panel = t === 'git' ? 'git' : 'web'; if (S) render(); });
+on('ui:badges', (b) => {
   if (!S) return; S.badges = b.badges || {}; S.news = b.news; S.inbox = b.inbox || 0;
   renderRail(); renderAcct();
   if (panel === 'web') renderWeb(); else if (panel === 'inbox') renderInbox();
   if (!$('acctPop').classList.contains('hidden')) $('acctPop').querySelectorAll('.prow[data-p]').forEach((r) => { const p = prof(r.dataset.p); const c = r.querySelector('.c'); if (p && c) c.textContent = profileDetail(p) || 'Không có tin mới'; });
 });
-mt.on('ui:browser', (b) => { if (!S || !b) return; S.browser = { ...(S.browser || {}), [b.profileId]: b }; if (panel === 'web' && cur.tab === 'browser' && b.profileId === cur.profileId) renderWeb(); });
-mt.on('ui:popped', (l) => { if (!S) return; S.popped = l || []; if (panel === 'web') renderWeb(); });
-mt.on('ui:key', (k) => {
+on('ui:browser', (b) => { if (!S || !b) return; S.browser = { ...(S.browser || {}), [b.profileId]: b }; if (panel === 'web' && cur.tab === 'browser' && b.profileId === cur.profileId) renderWeb(); });
+on('ui:popped', (l) => { if (!S) return; S.popped = l || []; if (panel === 'web') renderWeb(); });
+on('ui:key', (k) => {
   if (!S || !k) return;
   if (k.k === 'profile') { const p = S.profiles[k.n - 1]; if (p) { selectProfile(p.id); toast('Đã đổi sang ' + p.name); } }
   if (k.k === 'tab-t') newTab();
@@ -1125,28 +1295,28 @@ mt.on('ui:key', (k) => {
   if (k.k === 'tab-w') { const b = S.browser[cur.profileId]; const t = b && b.tabs.find((x) => x.id === b.active); if (t && !t.pinned) call('br:close', { profileId: cur.profileId, id: t.id }).catch(() => {}); }
 });
 // có lớp đè lên trang web: main gửi ảnh chụp trang để hiện đúng chỗ cũ (web view tạm gỡ ra, trang không bị co giãn)
-mt.on('ui:freeze', (f) => {
+on('ui:freeze', (f) => {
   const im = $('frozen');
   if (!f) { im.classList.add('hidden'); im.removeAttribute('src'); return; }
   const b = f.bounds; Object.assign(im.style, { left: b.x + 'px', top: b.y + 'px', width: b.width + 'px', height: b.height + 'px' });
   im.src = f.src; im.classList.remove('hidden');
 });
-mt.on('ui:event', () => { if (panel === 'inbox') renderInbox(); });
-mt.on('ui:viewState', (v) => {
+on('ui:event', () => { if (panel === 'inbox') renderInbox(); });
+on('ui:viewState', (v) => {
   VS[v.profileId + '|' + v.slot] = v;
   if (v.profileId === cur.profileId && panel === 'web' && slotNow(prof(cur.profileId)) === v.slot) showViewState();
 });
-mt.on('git:task', (t) => { logId = t.id; const st = $('g_state'); if (st) { st.className = 'badge'; st.textContent = 'đang chạy…'; } });
-mt.on('git:status', () => { if (panel === 'git') renderGit(); });
-mt.on('proj:synced', async (r) => {
+on('git:task', (t) => { logId = t.id; const st = $('g_state'); if (st) { st.className = 'badge'; st.textContent = 'đang chạy…'; } });
+on('git:status', () => { if (panel === 'git') renderGit(); });
+on('proj:synced', async (r) => {
   if (!r.ok) { toast('Đồng bộ dự án lỗi: ' + r.error, true); return; }
   const was = JSON.stringify(S.projects); await refresh().catch(() => {});
   if (panel === 'projects' && was !== JSON.stringify(S.projects)) toast(`Đã đồng bộ ${r.count} dự án ✓`);
   if (drawerOpen('proj') && pjById(drawerId) && !(document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName))) openProjDrawer(drawerId);
 });
-mt.on('git:line', addLine);
-mt.on('ui:translate', showTranslate);
-mt.on('ui:update', (u) => {
+on('git:line', addLine);
+on('ui:translate', showTranslate);
+on('ui:update', (u) => {
   if (!S) return;
   const was = S.update && S.update.state; S.update = u;
   if (u.open) { panel = 'settings'; setTab = 'upd'; editId = null; render(); return; }
@@ -1158,7 +1328,7 @@ mt.on('ui:update', (u) => {
   if (panel === 'settings') renderSettings();
   updDot();
 });
-mt.on('git:done', async (d) => {
+on('git:done', async (d) => {
   if (panel === 'git') await renderGit().catch(() => {});
   gitDone(d);
 });
@@ -1170,6 +1340,7 @@ $('openPal').onclick = () => openPal();
 $('themeBtn').onclick = () => toggleTheme();
 $('extBtn').onclick = () => mt.call('app:nav', { profileId: cur.profileId, kind: cur.tab, action: 'external' });
 $('emptyAdd').onclick = () => profileForm(null);
+$('emptyRestore').onclick = () => restoreForm(false);
 $('scrim').addEventListener('mousedown', () => closeAll());
 $('dscrim').addEventListener('mousedown', () => closeDrawer());
 $('modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') closeModal(); });
@@ -1181,7 +1352,8 @@ document.addEventListener('keydown', (e) => {
     if (!$('modal').classList.contains('hidden')) { closeModal(); return; }
     if (!$('drawer').classList.contains('hidden')) { closeDrawer(); return; }
   }
-  if (!S || !mod || e.altKey) return;
+  if (!S || S.locked || !mod || e.altKey) return;
+  if (e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); if (S.vault && S.vault.on) call('lock:now').catch(() => {}); else toast('Đặt mật khẩu chính ở Cài đặt › Két sắt để dùng khoá app.'); return; }
   if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('palette').classList.contains('hidden')) openPal(); else closePal(); return; }
   // Ctrl/Cmd + 1…9: chuyển nhanh sang hồ sơ thứ n
   if (!e.shiftKey && /^[1-9]$/.test(e.key)) { const p = S.profiles[+e.key - 1]; if (p) { e.preventDefault(); selectProfile(p.id, true); } return; }
