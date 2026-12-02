@@ -42,6 +42,41 @@ const views = {};
 const unread = {};         // 2.7.0: profileId -> { slack, google, trello, discord, teams: number | '•' } (google = Gmail, đọc từ tiêu đề trang / feed)
 const events = [];         // notification feed (3.0: Hộp thư chung): { id, p: profileId, k: kind, t, b, at, read }
 let evSeq = 0;
+// 3.0.1: Hộp thư nhớ qua lần mở app sau (200 tin gần nhất) để khớp với số tin trên cột trái. File riêng userData/inbox.json
+// (không nằm trong config → không vào két sắt / file xuất), mã hoá bằng kho bảo mật của máy (safeStorage) như token Git.
+const INBOX_CAP = 200;
+let inboxT = null; let inboxLast = null;
+function inboxFile() { return path.join(app.getPath('userData'), 'inbox.json'); }
+function inboxSeal(txt) {
+  try { if (safeStorage.isEncryptionAvailable()) return { enc: 'os', d: safeStorage.encryptString(txt).toString('base64') }; } catch (_) { /* không có kho */ }
+  if (process.env.METATOOLS_GIT_TEST === '1') return { enc: 'test', d: Buffer.from(txt).toString('base64') };   // test: như lib/store.js
+  return null;   // máy không có kho bảo mật: không ghi nội dung tin ra đĩa
+}
+function inboxUnseal(o) {
+  if (o && o.enc === 'os') return safeStorage.decryptString(Buffer.from(o.d, 'base64'));
+  if (o && o.enc === 'test' && process.env.METATOOLS_GIT_TEST === '1') return Buffer.from(o.d, 'base64').toString();
+  return null;
+}
+function saveInboxNow() {
+  clearTimeout(inboxT); inboxT = null;
+  try {
+    const txt = JSON.stringify(events.slice(0, INBOX_CAP));
+    if (txt === inboxLast) return;
+    const sealed = inboxSeal(txt); const f = inboxFile();
+    if (!sealed) { fs.rmSync(f, { force: true }); return; }
+    fs.writeFileSync(f + '.tmp', JSON.stringify({ v: 1, ...sealed }), { encoding: 'utf8', mode: 0o600 }); fs.renameSync(f + '.tmp', f);
+    inboxLast = txt;
+  } catch (e) { console.log('[inbox] save failed:', e.message); }
+}
+function saveInbox() { if (!inboxT) inboxT = setTimeout(saveInboxNow, 1000); }
+function loadInbox() {
+  try {
+    const txt = inboxUnseal(JSON.parse(fs.readFileSync(inboxFile(), 'utf8'))); if (!txt) return;
+    const ids = new Set(store.cfg.profiles.map((p) => p.id));
+    const list = JSON.parse(txt).filter((e) => e && ids.has(e.p) && Number.isFinite(e.id)).slice(0, INBOX_CAP);
+    events.push(...list); evSeq = Math.max(evSeq, 0, ...list.map((e) => e.id)); inboxLast = txt;
+  } catch (_) { /* chưa có file / file hỏng / khác máy: bắt đầu trống */ }
+}
 // tab = dịch vụ đang chọn (slack | discord | browser | trello | teams | git | none); peek: một lớp HTML (bảng, hộp lệnh, hộp thoại) đang đè lên → web view tạm thay bằng ảnh chụp
 let current = { profileId: null, tab: 'slack', overlay: false, peek: 0 };
 const gitStatus = {};      // accId -> {ok, who, expires, msg, at}
@@ -91,6 +126,8 @@ function createWindow() {
   // a freshly updated payload counts as good once the window is up and nothing crashed for a few seconds
   win.webContents.once('did-finish-load', () => setTimeout(confirmStart, Number(process.env.METATOOLS_UPDATE_GOOD_MS) || 10000));
   win.on('resize', () => layout());
+  // 3.0.1: zoom khung app đổi (Ctrl + lăn chuột; Ctrl/Cmd + = đi qua sự kiện resize của giao diện → app:relayout) → đặt lại trang web
+  win.webContents.on('zoom-changed', () => setTimeout(() => { layout(); for (const r of Object.values(popped)) popLayout(r); }, 50));
   // khung app (HTML) bị sập thì tự nạp lại (tối đa 3 lần / 5 phút); trang web của các hồ sơ không bị ảnh hưởng
   let uiCrashes = [];
   win.webContents.on('render-process-gone', (e, d) => {
@@ -99,7 +136,11 @@ function createWindow() {
     uiCrashes = uiCrashes.filter((t) => Date.now() - t < 300000).concat(Date.now());
     if (uiCrashes.length <= 3) setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); }, 500);
   });
-  win.webContents.on('before-input-event', () => { lastActivity = Date.now(); });
+  win.webContents.on('before-input-event', (e, input) => {
+    lastActivity = Date.now();
+    // 3.0.1: Ctrl + Tab / Ctrl + Shift + Tab trong khung app (Chromium không đưa phím này tới trang): đổi tab trình duyệt
+    if (input.type === 'keyDown' && input.control && !input.alt && String(input.key).toLowerCase() === 'tab' && current.tab === 'browser' && !lockState.locked) { e.preventDefault(); sendUI('ui:key', { k: input.shift ? 'tab-prev' : 'tab-next' }); }
+  });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
   win.on('focus', () => sendUI('ui:focus', true));
   win.on('close', (e) => {
@@ -123,10 +164,15 @@ function showWindow(profileId) {
 
 function sendUI(ch, data) { if (win && !win.isDestroyed()) win.webContents.send(ch, data); }
 
+// 3.0.1: khung app (HTML) phóng to theo zoom của chính nó (Ctrl/Cmd + =, hoặc người cần chữ to) → kích thước khung tính bằng CSS px
+// phải nhân với hệ số zoom, không thì trang web đè lên cột dịch vụ + thanh dịch vụ (200%: mất dải hồ sơ, thanh địa chỉ, nút Tách cửa sổ)
+function zoomOf(wc) { try { const z = wc && !wc.isDestroyed() ? wc.getZoomFactor() : 1; return z > 0 ? z : 1; } catch (_) { return 1; } }
 function contentBounds(kind) {
   const [w, h] = win.getContentSize();
-  const top = TOPBAR + WEBBAR + (kind === 'browser' ? TABSTRIP : 0);
-  return { x: RAIL, y: top, width: Math.max(100, w - RAIL), height: Math.max(100, h - top) };
+  const z = zoomOf(win.webContents);
+  const x = Math.round(RAIL * z);
+  const top = Math.round((TOPBAR + WEBBAR + (kind === 'browser' ? TABSTRIP : 0)) * z);
+  return { x, y: top, width: Math.max(100, w - x), height: Math.max(100, h - top) };
 }
 
 // Attach only the visible web view. Idempotent on purpose: the UI calls this on every render (badge counts change
@@ -343,6 +389,8 @@ function ensureView(p, slot) {
     // Ctrl/Cmd + 1…9: đổi hồ sơ (như khi con trỏ ở khung app). Ctrl+K giữ cho trang (Slack/Discord dùng để tìm kênh).
     if (!input.shift && /^[1-9]$/.test(key)) { e.preventDefault(); sendUI('ui:key', { k: 'profile', n: +key }); return; }
     if (kind === 'browser' && !input.shift && (key === 't' || key === 'w' || key === 'l')) { e.preventDefault(); sendUI('ui:key', { k: 'tab-' + key }); }
+    // 3.0.1: Ctrl + Tab / Ctrl + Shift + Tab: tab trình duyệt kế tiếp / trước đó (như Chrome)
+    if (kind === 'browser' && input.control && key === 'tab') { e.preventDefault(); sendUI('ui:key', { k: input.shift ? 'tab-prev' : 'tab-next' }); }
   });
   const back = slept[p.id] && slept[p.id][slot];
   if (back) delete slept[p.id][slot];
@@ -440,7 +488,9 @@ function popLayout(rec) {
   if (!rec || rec.win.isDestroyed()) return;
   const v = views[rec.pid] && views[rec.pid][rec.slot]; if (!v) return;
   const [w, h] = rec.win.getContentSize();
-  v.setBounds({ x: 0, y: POPBAR, width: Math.max(100, w), height: Math.max(100, h - POPBAR - (rec.panel || 0)) });
+  const z = zoomOf(rec.win.webContents); const top = Math.round(POPBAR * z); const panel = Math.round((rec.panel || 0) * z);
+  const b = { x: 0, y: top, width: Math.max(100, w), height: Math.max(100, h - top - panel) }; const o = v.getBounds();
+  if (o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) v.setBounds(b);   // không đổi gì thì không đụng tới view (IME)
 }
 function popBounds(pid, slot, at) {
   const kind = kindOfSlot(slot);
@@ -608,6 +658,7 @@ function refreshBadge() {
     win.setOverlayIcon(total || dot ? nativeImage.createFromPath(iconPath('badge.png')) : null, total ? `${total} tin chưa đọc` : '');
   }
   if (tray) { tray.setToolTip(total ? `${APP_NAME}: ${total} tin chưa đọc` : APP_NAME); updateTrayMenu(); }
+  saveInbox();
   sendUI('ui:badges', { badges: table, news: Object.fromEntries(store.cfg.profiles.map((p) => [p.id, newCount(p.id)])), inbox: events.filter((e) => !e.read).length });
 }
 
@@ -1165,6 +1216,7 @@ const vaultHandlers = {
 const handlers = {
   'app:state': () => publicState(),
   ...vaultHandlers,
+  'app:relayout': () => { layout(); for (const r of Object.values(popped)) popLayout(r); return true; },
   'app:show': (a) => {
     let tab = a.tab || current.tab; if (tab === 'google' || tab === 'web') tab = 'browser';   // tên tab cũ (≤ 2.8)
     current = { ...current, profileId: a.profileId ?? current.profileId, tab, overlay: !!a.overlay };
@@ -1252,7 +1304,8 @@ const handlers = {
           const img = await v.webContents.capturePage();
           if (seq !== peekSeq) return true;   // bảng đã đóng trong lúc chụp
           if (img.isEmpty()) break;            // trang chưa vẽ gì: khỏi ảnh nền
-          sendUI('ui:freeze', { src: 'data:image/jpeg;base64,' + img.toJPEG(85).toString('base64'), bounds: v.getBounds() });
+          const z = zoomOf(win.webContents); const vb = v.getBounds();   // ảnh đặt bằng CSS px của khung app (đã zoom)
+          sendUI('ui:freeze', { src: 'data:image/jpeg;base64,' + img.toJPEG(85).toString('base64'), bounds: { x: vb.x / z, y: vb.y / z, width: vb.width / z, height: vb.height / z } });
           break;
         } catch (e) { console.log('[peek] capture failed:', e.message); }   // chụp lỗi: vẫn mở bảng, chỉ thiếu ảnh nền
       }
@@ -1388,7 +1441,21 @@ const handlers = {
   },
   'feed:list': () => events.slice(0, 300),
   'feed:readAll': (a) => { events.forEach((e) => { if ((!a || !a.profileId || e.p === a.profileId) && (!a || !a.kind || (e.k || 'slack') === a.kind)) e.read = true; }); refreshBadge(); return true; },
-  'feed:clear': () => { events.length = 0; refreshBadge(); return true; },
+  // 3.0.1: xoá theo bộ lọc đang chọn (hồ sơ / dịch vụ; không lọc = tất cả), trả lại các tin đã xoá để "Hoàn tác"
+  'feed:clear': (a) => {
+    const hit = (e) => (!a || !a.profileId || e.p === a.profileId) && (!a || !a.kind || (e.k || 'slack') === a.kind);
+    const removed = events.filter(hit); const keep = events.filter((e) => !hit(e));
+    events.length = 0; events.push(...keep); refreshBadge();
+    return removed;
+  },
+  'feed:restore': (a) => {
+    const have = new Set(events.map((e) => e.id)); const ids = new Set(store.cfg.profiles.map((p) => p.id));
+    const back = (Array.isArray(a && a.events) ? a.events : []).filter((e) => e && Number.isFinite(e.id) && !have.has(e.id) && ids.has(e.p))
+      .map((e) => ({ id: e.id, p: e.p, k: e.k, t: String(e.t || '').slice(0, 200), b: String(e.b || '').slice(0, 500), at: Number(e.at) || Date.now(), read: !!e.read }));
+    events.push(...back); events.sort((x, y) => y.at - x.at || y.id - x.id); events.length = Math.min(events.length, 500);
+    refreshBadge();
+    return back.length;
+  },
   'feed:open': (a) => {
     const ev = events.find((e) => e.id === a.id); if (!ev) return false;
     ev.read = true; openApp(ev.p, ev.k || 'slack'); refreshBadge();
@@ -1601,6 +1668,7 @@ const popHandlers = {
   go: (rec, a) => { if (kindOfSlot(rec.slot) !== 'browser') return false; return handlers['br:go']({ profileId: rec.pid, id: rec.slot.slice(4), url: a.url }); },
   dock: (rec) => dock(popKey(rec.pid, rec.slot), true),
   panel: (rec, a) => { rec.panel = Math.max(0, Math.min(400, Math.round(Number(a.h) || 0))); popLayout(rec); return true; },
+  relayout: (rec) => { popLayout(rec); return true; },   // 3.0.1: thanh trên phóng to theo zoom
   trAgain: (rec, a) => { if (!lastTr) return false; const p = profile(lastTr.profileId); if (p) doTranslate(p, lastTr.wc, lastTr.text, a.to || 'en', lastTr.editable); return true; },
   trReplace: (rec, a) => handlers['tr:replace'](a),
 };
@@ -1793,6 +1861,7 @@ app.whenReady().then(() => {
   app.userAgentFallback = cleanUA(app.userAgentFallback);
   store = new Store(app.getPath('userData'), safeStorage);
   store.save();   // 3.0: ghi lại config đã chuyển (tab trình duyệt mặc định) ngay lần mở đầu
+  loadInbox();
   applyTheme();
   // 3.0 bước 4: đã đặt mật khẩu chính → mở app ở trạng thái khoá, trừ khi máy này đã "ghi nhớ" khoá (safeStorage)
   if (vaultOn()) { const k = vcfg().remember ? storedKey(VAULT_REMEMBER) : null; if (k) lockState.key = k; else lockState.locked = true; }
@@ -1811,6 +1880,7 @@ app.whenReady().then(() => {
   if (process.env.METATOOLS_UI_SELFTEST) require('./test/selftest-ui')({ win, handlers, store, views });
   if (process.env.METATOOLS_27_SELFTEST) require('./test/selftest-27')({ win, handlers, store, views, events, ensureView, routeLink, gmailPollAll, sleepIdle, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_28_SELFTEST) require('./test/selftest-28')({ win, handlers, store, ui: (js) => win.webContents.executeJavaScript(js, true) });
+  if (process.env.METATOOLS_33_SELFTEST) require('./test/selftest-33')({ win, handlers, store, views, events, popped, pushEvent, layout, saveInboxNow, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_IME_SELFTEST) require('./test/selftest-ime')({ win, handlers, store, layout, ensureView, refreshBadge, ui: (js) => win.webContents.executeJavaScript(js, true) });
   // automatic update check: 30 s after start, then hourly (each check itself waits 6 h since the last one)
   setTimeout(autoCheck, 30000);
@@ -1832,6 +1902,7 @@ app.on('activate', () => showWindow());
 
 app.on('before-quit', (e) => {
   quitting = true;
+  saveInboxNow();
   if (flushed) return;
   e.preventDefault();
   // write cookies / local storage to disk before exit (avoids "Slack logged me out")

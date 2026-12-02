@@ -48,4 +48,6 @@ pop.on('pop:translate', (t) => {
   }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('ptr').classList.contains('hidden')) closeTr(); });
+// 3.0.1: zoom thanh trên (Ctrl/Cmd + = / −) → main đặt lại trang web ngay dưới thanh đã phóng to
+let rzT = null; window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => call('relayout').catch(() => {}), 60); });
 load();

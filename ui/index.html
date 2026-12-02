@@ -29,7 +29,7 @@
   <section id="pEmpty" class="panel hidden">
     <div class="empty">
       <img class="brandLogo" src="logo.svg" alt="" width="112" height="112">
-      <h1>Chào sếp 👋</h1>
+      <h1>Chào sếp</h1>
       <p>Mỗi <b>hồ sơ</b> = 1 bộ tài khoản riêng: Slack, Discord, Trình duyệt (Drive, Gmail…), Trello, Teams và nick đẩy Git.</p>
       <button class="pri big" id="emptyAdd">+ Tạo hồ sơ đầu tiên</button>
       <div class="restoreLine"><span class="mute">Đã dùng Tom Multitask ở máy khác?</span> <button id="emptyRestore">Khôi phục từ két sắt</button></div>
@@ -38,12 +38,12 @@
 </main>
 <img id="frozen" class="frozen hidden" alt="">
 <div class="scrim hidden" id="scrim"></div>
-<div class="pop hidden" id="acctPop" role="dialog" aria-label="Đổi tài khoản"></div>
-<div class="pop hidden" id="palette" role="dialog" aria-label="Tìm và chuyển nhanh"><input id="palIn" placeholder="Gõ: slack cong ty · git game · du an · cai dat…" autocomplete="off" spellcheck="false"><div id="palRes" role="listbox"></div></div>
+<div class="pop hidden" id="acctPop" role="dialog" aria-modal="true" aria-label="Đổi tài khoản"></div>
+<div class="pop hidden" id="palette" role="dialog" aria-modal="true" aria-label="Tìm và chuyển nhanh"><input id="palIn" aria-label="Tìm hồ sơ, dịch vụ, dự án, lệnh" aria-controls="palRes" placeholder="Gõ: slack cong ty · git game · du an · cai dat…" autocomplete="off" spellcheck="false"><div id="palRes" role="listbox"></div></div>
 <div class="dscrim hidden" id="dscrim"></div>
-<aside class="drawer hidden" id="drawer" role="dialog" aria-label="Chi tiết"><div class="dh" id="dh"></div><div class="db" id="db"></div></aside>
-<div id="modal" class="modal hidden"><div class="box" id="modalBox"></div></div>
-<div id="toast" class="toast hidden"></div>
+<aside class="drawer hidden" id="drawer" role="dialog" aria-modal="true" aria-label="Chi tiết"><div class="dh" id="dh"></div><div class="db" id="db"></div></aside>
+<div id="modal" class="modal hidden"><div class="box" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <!-- 3.0 bước 4: màn khoá (mật khẩu chính / Touch ID). Đang khoá: trang web được gỡ khỏi cửa sổ, khung app bị ẩn và xoá nội dung -->
 <div id="lock" class="lock hidden" role="dialog" aria-modal="true" aria-label="Tom Multitask đang khoá">
   <div class="lockBox">

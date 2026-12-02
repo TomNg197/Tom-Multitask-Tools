@@ -37,7 +37,8 @@ module.exports = async function selftest32(ctx) {
   const disk = () => JSON.parse(fs.readFileSync(path.join(ud, 'config.json'), 'utf8'));
   const val = (id, v) => ui(`(() => { const e = document.getElementById(${JSON.stringify(id)}); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); return true; })()`);
   const click = (id) => ui(`document.getElementById(${JSON.stringify(id)}).click()`);
-  const toastText = () => ui("document.getElementById('toast').textContent");
+  // 3.0.1: lỗi của form hiện ngay trong form (.ferr); toast vẫn dùng cho thông báo thành công
+const toastText = () => ui("document.getElementById('toast').textContent + ' ' + [...document.querySelectorAll('.ferr')].map((e) => e.textContent).join(' ')");
   const locked = () => ctx.lockState.locked;
   const uiLocked = () => ui("!document.getElementById('lock').classList.contains('hidden') && document.documentElement.classList.contains('isLocked')");
   const vaultIdle = () => until(async () => !(await call('lock:state')).running, 30000);

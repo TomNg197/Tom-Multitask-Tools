@@ -1,3 +1,14 @@
+## Tom Multitask 3.0.1
+
+**Dễ đọc, dễ dùng bằng bàn phím hơn — không đổi cách làm việc:**
+- **Phóng to khung app (Ctrl/Cmd + =) không còn bị trang Slack/Trình duyệt đè lên** cột dịch vụ, dải hồ sơ, thanh địa chỉ và nút "Tách cửa sổ" (cả cửa sổ tách ra).
+- Nút chính (⇪ Đẩy, + Dự án, Lưu…) giữ màu cam–hồng nhưng **chữ tối, đọc rõ**; màu trạng thái (đã khớp / chưa đẩy / lỗi, trễ hạn) ở giao diện sáng đậm hơn cho dễ đọc.
+- **Hộp thư**: dạng danh sách gọn, tin chưa đọc có vạch cam–hồng bên trái; tin đã đọc không còn mờ. **"Xoá danh sách" chuyển vào nút "…"**, chỉ xoá các tin đang lọc và có **"Hoàn tác"**. Hộp thư **nhớ tin qua lần mở app sau** (200 tin, cất mã hoá trên máy).
+- Số tin nhảy (Slack, Discord…) **không làm mất chỗ đang đọc / ô đang chọn** trong Hộp thư và cột trái.
+- **Ctrl + Tab / Ctrl + Shift + Tab** đổi tab Trình duyệt; tab và ô chọn màu dùng được bằng phím (← →, Enter, Delete, Shift+F10).
+- Hộp thoại (thêm nick Git, dự án, đồng bộ…) giữ con trỏ bên trong, Esc để đóng; **lỗi hiện ngay trong form** thay vì chỉ thoáng qua ở dưới đáy.
+- Biểu tượng Hộp thư, Git, Dự án, Cài đặt thành nét đơn gọn; logo Slack/Discord/Trello/Teams giữ nguyên. Trình đọc màn hình đọc được tên mọi công tắc báo tin và ô nhập.
+
 ## Tom Multitask 3.0.0
 
 **Giao diện mới:**
