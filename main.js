@@ -14,6 +14,7 @@ const PS = require('./lib/projsync');
 const GA = require('./lib/gitacc');
 const V = require('./lib/vault');
 const VG = require('./lib/vaultgit');
+const WC = require('./lib/webclip');
 
 // 3.0 layout (must match ui/style.css): service rail on the left, title bar on top, then the service bar (+ tab strip for the browser)
 const RAIL = 76;
@@ -342,6 +343,7 @@ function ensureView(p, slot) {
     webPreferences: {
       partition: partitionOf(p), contextIsolation: true, nodeIntegration: false, sandbox: true,
       backgroundThrottling: !bg,   // app báo tin vẫn nhận khi ẩn / nằm khay
+      ...WC.WEB_PREFS,   // 3.0.2: menu Dán của Google Docs/Sheets/Slides (không thì Docs đòi cài tiện ích Chrome)
       preload: path.join(__dirname, 'preload-web.js'),   // chặn Notification của trang, app tự báo (đúng hồ sơ, đúng app)
     },
   });
@@ -370,6 +372,7 @@ function ensureView(p, slot) {
   wc.on('page-favicon-updated', (e, icons) => { const t = tabRec(); const ic = (icons || []).find((u) => /^https:\/\//.test(u)); if (t && ic && t.icon !== ic) { t.icon = ic.slice(0, 500); saveSoon(); sendBrowser(p); } });
   for (const ev of ['did-finish-load', 'did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading']) wc.on(ev, state);
   wc.on('context-menu', (e, params) => contextMenu(p, wc, params));
+  wc.on('will-navigate', (e, url) => { if (WC.isWebStore(url || e.url)) { e.preventDefault(); webStoreNote(v); } });
   wc.on('before-input-event', (e, input) => {
     lastActivity = Date.now();
     if (input.type !== 'keyDown') return;
@@ -438,7 +441,7 @@ function sleepIdle(now = Date.now()) {
 }
 
 function popupInProfile(p) {
-  return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: iconPath('icon.png'), webPreferences: { partition: partitionOf(p), sandbox: true, contextIsolation: true } } };
+  return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: iconPath('icon.png'), webPreferences: { partition: partitionOf(p), sandbox: true, contextIsolation: true, ...WC.WEB_PREFS } } };
 }
 
 function openInService(p, kind, url) {
@@ -450,8 +453,20 @@ function openInService(p, kind, url) {
   return { action: 'deny' };
 }
 
+// 3.0.2: nút "Cài đặt" tiện ích Chrome trong hộp thoại của Docs → không mở Chrome Web Store, chỉ báo một câu
+let webStoreNoteAt = 0, webStoreNotes = 0;
+function webStoreNote(v) {
+  if (Date.now() - webStoreNoteAt < 3000) return;
+  webStoreNoteAt = Date.now(); webStoreNotes++;
+  if (process.env.METATOOLS_30_SELFTEST) return;   // selftest đếm, không mở hộp thoại
+  const host = v ? hostWindowOf(v.webContents) : win;
+  const opts = { type: 'info', buttons: ['Đã hiểu'], noLink: true, ...WC.WEBSTORE_NOTE };
+  (host && !host.isDestroyed() ? dialog.showMessageBox(host, opts) : dialog.showMessageBox(opts)).catch(() => {});
+}
+
 function routeLink(p, url, fromSlot) {
   const fromKind = kindOfSlot(fromSlot || '');
+  if (WC.isWebStore(url)) { webStoreNote(views[p.id] && views[p.id][fromSlot]); return { action: 'deny' }; }
   // sign-in popups ("Continue with Google" on Trello, Microsoft login of Teams...) must stay a popup of the same session
   if (LOGIN_RE.test(url)) return popupInProfile(p);
   if (TRELLO_RE.test(url)) return fromKind === 'trello' ? popupInProfile(p) : openInService(p, 'trello', url);
@@ -1873,7 +1888,7 @@ app.whenReady().then(() => {
   if (BOOT.boot) upd.notice = BOOT.boot.takeNotice(app.getPath('userData'));
   if (upd.notice) notify(`${APP_NAME} đã quay về bản cũ`, `Bản ${upd.notice.from} ${upd.notice.type === 'corrupt' ? 'bị hỏng file' : 'lỗi khi khởi động'}, đang chạy ${upd.notice.to}.`, openUpdatePanel);
   if (process.env.METATOOLS_SELFTEST) require('./test/selftest')({ win, handlers, store, views, events, layout, ensureView, routeLink, current: () => current });
-  if (process.env.METATOOLS_30_SELFTEST) require('./test/selftest-30')({ win, handlers, store, views, events, layout, ensureView, routeLink, sleepIdle, popped, pushEvent, gmailPollAll, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
+  if (process.env.METATOOLS_30_SELFTEST) require('./test/selftest-30')({ win, handlers, store, views, events, layout, ensureView, routeLink, sleepIdle, popped, pushEvent, gmailPollAll, current: () => current, webStoreNotes: () => webStoreNotes, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_31_SELFTEST) require('./test/selftest-31')({ win, handlers, store, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_32_SELFTEST) require('./test/selftest-32')({ win, handlers, store, views, popped, pushEvent, shownNotes, lockState, layout, ensureView, current: () => current, ui: (js) => win.webContents.executeJavaScript(js, true) });
   if (process.env.METATOOLS_UPDATE_SELFTEST) require('./test/selftest-update')({ win, handlers, store, upd, BOOT, confirmStart });

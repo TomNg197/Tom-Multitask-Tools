@@ -206,6 +206,13 @@ module.exports = async function selftest30(ctx) {
     await until(() => recA.win.webContents.executeJavaScript("document.getElementById('pName').textContent === 'Tom · MetaX'"), 5000);
     chk('pop-out header shows profile + address', await recA.win.webContents.executeJavaScript("document.getElementById('pName').textContent === 'Tom · MetaX' && /127\\.0\\.0\\.1:39178\\/a/.test(document.getElementById('pAddr').value)"));
     chk('pop-out view sits below its 40 px header', vA.getBounds().y === 40 && vA.getBounds().width === recA.win.getContentSize()[0], JSON.stringify(vA.getBounds()));
+    // 3.0.2: menu Dán của Google Docs cần execCommand('paste') (enableDeprecatedPaste) — cả ở cửa sổ tách
+    require('electron').clipboard.writeText('dán-từ-menu 302');
+    const pasted = await wcA.executeJavaScript("(() => { const t = document.getElementById('ta'); const keep = t.value; t.value = ''; t.focus(); const r = [document.queryCommandSupported('paste'), document.execCommand('paste'), t.value]; t.value = keep; return r; })()", true);
+    chk('3.0.2 popped tab: queryCommandSupported/execCommand("paste") work (Docs menu Paste)', pasted[0] === true && pasted[1] === true && pasted[2] === 'dán-từ-menu 302', JSON.stringify(pasted));
+    const nTabs = ctx.store.cfg.browser[p1.id].tabs.length; const ws0 = ctx.webStoreNotes();
+    const ws = ctx.routeLink(ctx.store.cfg.profiles.find((x) => x.id === p1.id), 'https://chrome.google.com/webstore/detail/ghbmnnjooekpmoecnnnilnnbdlolhkhi', 'tab:' + tA.id);
+    chk('3.0.2 Chrome Web Store link from Docs → not opened (no new tab), one note', ws.action === 'deny' && ctx.store.cfg.browser[p1.id].tabs.length === nTabs && ctx.webStoreNotes() === ws0 + 1);
     await shot('05_main_with_popped_tab');
     await shot('06_popout_window', recA.win);
     // dịch trong cửa sổ tách: bản dịch hiện trong chính cửa sổ đó

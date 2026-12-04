@@ -1,3 +1,9 @@
+## Tom Multitask 3.0.2
+
+**Sao chép / Cắt / Dán bằng menu trong Google Docs, Trang tính, Trang trình bày:**
+- Menu **Chỉnh sửa** và **chuột phải** của Google Docs/Sheets/Slides giờ **Cắt / Sao chép / Dán được ngay trong app** — không còn hộp thoại "Cho phép sao chép, cắt và dán?" bắt cài tiện ích Chrome. Phím Ctrl/Cmd + X / C / V vẫn như cũ. Dùng được cả ở tab tách ra cửa sổ riêng.
+- Lỡ bấm link cài tiện ích Chrome (Chrome Web Store) trong trang Google: app không mở trang đó nữa mà báo một câu ngắn (app không cài được tiện ích Chrome, và không cần).
+
 ## Tom Multitask 3.0.1
 
 **Dễ đọc, dễ dùng bằng bàn phím hơn — không đổi cách làm việc:**
