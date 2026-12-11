@@ -1,3 +1,9 @@
+## Tom Multitask 3.0.3
+
+**Dịch (Ctrl/Cmd + Shift + E, chuột phải → Dịch) không còn báo "Google Dịch đang không phản hồi (HTTP 302)":**
+- App gọi Google Dịch qua mạng của trình duyệt trong hồ sơ (đi qua proxy của máy và dùng cookie Google đã đăng nhập), chỉ khi không được mới gọi theo đường cũ.
+- Nếu Google vẫn chặn, thông báo nói rõ lý do (bắt captcha vì mạng gửi nhiều yêu cầu, hoặc bắt đồng ý cookie) và có nút **Mở Google Dịch**: mở trang Google Dịch có sẵn đoạn chữ trong Trình duyệt của hồ sơ. Giải captcha ở đó một lần thì lần dịch sau trong app chạy lại bình thường.
+
 ## Tom Multitask 3.0.2
 
 **Sao chép / Cắt / Dán bằng menu trong Google Docs, Trang tính, Trang trình bày:**

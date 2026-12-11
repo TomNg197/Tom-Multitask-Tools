@@ -1043,9 +1043,10 @@ function showTranslate(t) {
   <div class="mute small" style="margin-bottom:6px">Đoạn gốc${t.from && t.from !== 'auto' ? ` (${esc(t.from)})` : ''}:</div><div class="trSrc">${esc(t.source)}</div>
   <div class="mute small" style="margin:10px 0 6px">Bản dịch (Google Dịch):</div>${body}
   <div class="row" style="margin-top:14px"><button class="sm" id="tr_swap">${t.to === 'en' ? '⇄ Dịch sang tiếng Việt' : '⇄ Dịch sang tiếng Anh'}</button><span class="grow"></span>
-  <button id="tr_close">Đóng</button>${t.state === 'done' ? `<button id="tr_copy">Copy</button>${t.editable ? '<button class="pri" id="tr_rep">Thay bằng bản dịch</button>' : ''}` : ''}</div>`);
+  ${t.state === 'error' ? '<button id="tr_web">Mở Google Dịch</button>' : ''}<button id="tr_close">Đóng</button>${t.state === 'done' ? `<button id="tr_copy">Copy</button>${t.editable ? '<button class="pri" id="tr_rep">Thay bằng bản dịch</button>' : ''}` : ''}</div>`);
   $('tr_close').onclick = closeModal;
   $('tr_swap').onclick = () => call('tr:again', { to: t.to === 'en' ? 'vi' : 'en' });
+  if (t.state === 'error') $('tr_web').onclick = async () => { await closeModal(); call('tr:open', {}); };
   if (t.state === 'done') {
     $('tr_copy').onclick = () => { navigator.clipboard.writeText(t.text); toast('Đã copy bản dịch'); };
     if (t.editable) $('tr_rep').onclick = async () => { await closeModal(); await call('tr:replace', { text: t.text }); toast('Đã thay vào ô soạn'); };

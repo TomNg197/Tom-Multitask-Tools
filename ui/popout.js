@@ -38,10 +38,11 @@ pop.on('pop:translate', (t) => {
   const body = t.state === 'loading' ? '<div class="mute">Đang dịch…</div>' : t.state === 'error' ? `<div class="warnbox">${esc(t.error)}</div>` : `<div class="trOut" id="tr_out">${esc(t.text)}</div>`;
   $('ptr').style.height = PANEL_H + 'px';
   $('ptr').innerHTML = `<div class="row"><b>Dịch sang ${lang[t.to] || t.to}</b><span class="mute small" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">· ${esc(t.source)}</span>
-    <button class="sm" id="tr_swap">${t.to === 'en' ? '⇄ Tiếng Việt' : '⇄ Tiếng Anh'}</button>${t.state === 'done' ? `<button class="sm" id="tr_copy">Copy</button>${t.editable ? '<button class="sm pri" id="tr_rep">Thay bằng bản dịch</button>' : ''}` : ''}<button class="sm" id="tr_close">Đóng</button></div>${body}`;
+    <button class="sm" id="tr_swap">${t.to === 'en' ? '⇄ Tiếng Việt' : '⇄ Tiếng Anh'}</button>${t.state === 'error' ? '<button class="sm" id="tr_web">Mở Google Dịch</button>' : ''}${t.state === 'done' ? `<button class="sm" id="tr_copy">Copy</button>${t.editable ? '<button class="sm pri" id="tr_rep">Thay bằng bản dịch</button>' : ''}` : ''}<button class="sm" id="tr_close">Đóng</button></div>${body}`;
   $('ptr').classList.remove('hidden'); call('panel', { h: PANEL_H }).catch(() => {});
   $('tr_close').onclick = closeTr;
   $('tr_swap').onclick = () => call('trAgain', { to: t.to === 'en' ? 'vi' : 'en' }).catch(() => {});
+  if (t.state === 'error') $('tr_web').onclick = () => { closeTr(); call('trOpen', {}).catch(() => {}); };
   if (t.state === 'done') {
     $('tr_copy').onclick = () => navigator.clipboard.writeText(t.text);
     if (t.editable) $('tr_rep').onclick = async () => { closeTr(); await call('trReplace', { text: t.text }).catch(() => {}); };

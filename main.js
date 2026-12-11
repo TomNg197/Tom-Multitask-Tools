@@ -8,7 +8,7 @@ const fs = require('fs');
 const Store = require('./lib/store');
 const G = require('./lib/git');
 const B = require('./lib/browser');
-const { translate } = require('./lib/translate');
+const { translate, webUrl: trWebUrl, get: trNodeGet } = require('./lib/translate');
 const U = require('./lib/updater');
 const PS = require('./lib/projsync');
 const GA = require('./lib/gitacc');
@@ -606,12 +606,20 @@ function contextMenu(p, wc, params) {
 
 let lastTr = null;   // { wc, text, editable, profileId }
 function doTranslate(p, wc, text, to, editable) {
-  lastTr = { wc, text, editable: !!editable, profileId: p.id };
+  lastTr = { wc, text, editable: !!editable, profileId: p.id, to };
   // trang đang ở cửa sổ riêng: bản dịch hiện ngay trong cửa sổ đó (không kéo cửa sổ chính lên)
   const rec = popped[popKey(wc.__mtProfile, wc.__mtSlot)];
   const send = (d) => (rec && !rec.win.isDestroyed() ? rec.win.webContents.send('pop:translate', d) : sendUI('ui:translate', d));
   send({ state: 'loading', profileId: p.id, source: text.slice(0, 4500), to, editable: !!editable });
-  translate(text, to).then((r) => {
+  // 3.0.3: gọi qua phiên trình duyệt của hồ sơ trước (đi qua proxy hệ thống + cookie Google đã đăng nhập / đã giải captcha), Node https sau
+  const ses = session.fromPartition(partitionOf(p));
+  const viaSession = async (url) => {
+    // redirect 'manual' của Electron ném lỗi "Redirect was cancelled" → để 'follow' rồi xem có bị chuyển trang không
+    const r = await ses.fetch(url, { headers: { 'User-Agent': ses.getUserAgent() } });
+    if (r.redirected) return { status: 302, body: '', location: r.url };
+    return { status: r.status, body: r.status === 200 ? await r.text() : '', location: '' };
+  };
+  translate(text, to, [viaSession, trNodeGet]).then((r) => {
     lastTr.result = r.text;
     send({ state: 'done', profileId: p.id, source: r.source, text: r.text, from: r.from, to, editable: !!editable });
   }).catch((e) => send({ state: 'error', profileId: p.id, source: text, to, error: e.message, editable: !!editable }));
@@ -1496,6 +1504,7 @@ const handlers = {
   },
   'app:openExternal': (a) => { if (/^https:\/\//.test(a.url)) shell.openExternal(a.url); return true; },
   'tr:again': (a) => { if (!lastTr) return false; const p = profile(lastTr.profileId); if (p) doTranslate(p, lastTr.wc, lastTr.text, a.to || 'en', lastTr.editable); return true; },
+  'tr:open': () => { if (!lastTr) return false; const p = profile(lastTr.profileId); if (!p) return false; openInBrowser(p, trWebUrl(lastTr.text, lastTr.to || 'en')); return true; },
   'tr:replace': async (a) => {
     if (!lastTr || !lastTr.editable || lastTr.wc.isDestroyed()) throw new Error('Không còn ô soạn tin để thay chữ.');
     const rec = popped[popKey(lastTr.wc.__mtProfile, lastTr.wc.__mtSlot)];
@@ -1686,6 +1695,7 @@ const popHandlers = {
   relayout: (rec) => { popLayout(rec); return true; },   // 3.0.1: thanh trên phóng to theo zoom
   trAgain: (rec, a) => { if (!lastTr) return false; const p = profile(lastTr.profileId); if (p) doTranslate(p, lastTr.wc, lastTr.text, a.to || 'en', lastTr.editable); return true; },
   trReplace: (rec, a) => handlers['tr:replace'](a),
+  trOpen: () => handlers['tr:open'](),
 };
 ipcMain.handle('pop:call', async (e, msg) => {
   const rec = Object.values(popped).find((r) => !r.win.isDestroyed() && r.win.webContents === e.sender);

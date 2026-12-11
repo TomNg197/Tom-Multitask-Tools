@@ -176,3 +176,8 @@ Sửa theo bản đánh giá `.unslop-anything/visits/2026-12-02-0949-main.md` (
 - Hai máy cùng dùng một repo két: bản sao lưu là bản chụp cả máy, máy đẩy sau cùng thắng (không gộp như đồng bộ dự án).
 - Khoá chỉ che giao diện: dữ liệu trên máy (cookie Chromium, config) vẫn như trước, không mã hoá thêm; khoá nằm trong RAM khi app đã mở khoá một lần (để sao lưu lúc khoá / thoát).
 
+
+## 11/12/2026 — 3.0.3: sửa dịch HTTP 302
+- Ảnh sếp: 'Google Dịch đang không phản hồi (HTTP 302)'. Pod gọi 3 endpoint đều 200 → máy sếp bị Google chuyển hướng (sorry/captcha hoặc consent) hoặc proxy.
+- lib/translate.js: nhận danh sách fetcher; báo lý do theo nơi bị chuyển tới / trang HTML trả về; webUrl() mở trang Google Dịch. main.js: fetcher qua session.fromPartition(hồ sơ).fetch (Electron: redirect 'manual' ném lỗi nên dùng follow + soi HTML), dự phòng Node https; nút 'Mở Google Dịch' (tr:open / trOpen) ở hộp dịch + dải dịch cửa sổ tách.
+- Test: test/translate.test.js 5/5; Electron thật dịch được qua phiên; selftest 24/25 (1 lỗi có sẵn: pod không có Keychain).
